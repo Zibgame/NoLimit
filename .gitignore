@@ -1,0 +1,6 @@
+/out/
+/vcpkg_installed/
+/CMakeUserPresets.json
+/imgui.ini
+*.log
+/smoke-report.json
