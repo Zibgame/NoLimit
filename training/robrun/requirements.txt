@@ -1,0 +1,5 @@
+# Python is used only for offline training and export.
+# Install torch/torchvision separately from the CUDA 11.8 index (GTX 1660 Ti).
+ultralytics==8.3.221
+onnx==1.19.1
+onnxruntime==1.23.2

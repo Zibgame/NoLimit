@@ -1,0 +1,7 @@
+{
+  "name": "onnxruntime",
+  "version": "1.24.4",
+  "description": "Official native ONNX Runtime CPU and DirectML NuGet binaries; C ABI for Windows x64.",
+  "license": "MIT",
+  "supports": "windows & x64 & !static"
+}

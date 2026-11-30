@@ -1,0 +1,994 @@
+{
+  "sources": [
+    {
+      "id": "XUkHeaAgMyo",
+      "url": "https://www.youtube.com/watch?v=XUkHeaAgMyo",
+      "sha256": "ba1f63a73596b7824d4d898164e1600f53cf0c5bfca50a1ff204137be81cd817"
+    },
+    {
+      "id": "-YcxwiYerZc",
+      "url": "https://www.youtube.com/watch?v=-YcxwiYerZc",
+      "sha256": "6ca54dc4fcf2a5f2747d67d60be4b95e8b12c4d63936dd20632980a9bb3924c6"
+    }
+  ],
+  "classes": {
+    "0": "body",
+    "1": "head"
+  },
+  "review": "Assistant visual annotations, no independent human validation. Partial visible bodies annotated; hidden heads never extrapolated. Own foreground avatar excluded.",
+  "split_policy": "Original temporal splits retained; new coast 892-894s validation; entire new night corridor test; all new frames contain visible external characters.",
+  "frames": [
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 124,
+      "split": "test",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0124.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            916,
+            692,
+            1340,
+            866
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            920,
+            726,
+            982,
+            780
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            928,
+            524,
+            1076,
+            600
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            946,
+            528,
+            986,
+            556
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 126,
+      "split": "test",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0126.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            332,
+            280,
+            696,
+            438
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            350,
+            374,
+            420,
+            424
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            846,
+            524,
+            1098,
+            734
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            854,
+            568,
+            930,
+            628
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 194,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0194.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1258,
+            226,
+            1456,
+            572
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1308,
+            226,
+            1394,
+            312
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 196,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0196.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            510,
+            0,
+            1440,
+            1052
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            0,
+            0,
+            538,
+            1002
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 198,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0198.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            620,
+            506,
+            1126,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            784,
+            508,
+            890,
+            636
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            140,
+            468,
+            460,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            228,
+            468,
+            370,
+            594
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            506,
+            482,
+            560,
+            528
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            530,
+            486,
+            552,
+            510
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 200,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0200.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            684,
+            546,
+            1076,
+            1022
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            734,
+            546,
+            836,
+            636
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            0,
+            536,
+            622,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            300,
+            538,
+            510,
+            676
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 202,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0202.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            458,
+            394,
+            1550,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            820,
+            402,
+            1082,
+            668
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            0,
+            482,
+            416,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            50,
+            490,
+            194,
+            602
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            816,
+            588,
+            860,
+            628
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            832,
+            588,
+            852,
+            604
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 358,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0358.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1354,
+            772,
+            1920,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1584,
+            772,
+            1720,
+            876
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 362,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0362.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            752,
+            548,
+            998,
+            868
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            868,
+            548,
+            978,
+            638
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 366,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0366.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            952,
+            452,
+            1020,
+            590
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            966,
+            450,
+            998,
+            482
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 414,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0414.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1128,
+            498,
+            1246,
+            544
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1134,
+            508,
+            1164,
+            534
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 496,
+      "split": "test",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0496.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1364,
+            350,
+            1458,
+            464
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1402,
+            352,
+            1432,
+            380
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            1300,
+            404,
+            1346,
+            472
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 814,
+      "split": "test",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0814.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            950,
+            316,
+            1046,
+            386
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            992,
+            322,
+            1026,
+            350
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "XUkHeaAgMyo",
+      "second": 822,
+      "split": "test",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\XUkHeaAgMyo_0822.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1136,
+            350,
+            1386,
+            494
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1240,
+            348,
+            1306,
+            400
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            290,
+            394,
+            490,
+            566
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            414,
+            396,
+            478,
+            454
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 150,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0150.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1536,
+            454,
+            1596,
+            552
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1550,
+            454,
+            1576,
+            476
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 434,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0434.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1010,
+            506,
+            1028,
+            542
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1012,
+            506,
+            1024,
+            520
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 586,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0586.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1322,
+            350,
+            1360,
+            390
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1336,
+            352,
+            1354,
+            368
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 624,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0624.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            206,
+            436,
+            298,
+            512
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            250,
+            436,
+            276,
+            462
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            304,
+            426,
+            370,
+            492
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            322,
+            428,
+            346,
+            452
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            406,
+            410,
+            468,
+            462
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            424,
+            410,
+            450,
+            434
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 628,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0628.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            948,
+            380,
+            1138,
+            872
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1008,
+            380,
+            1068,
+            448
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 630,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0630.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            864,
+            468,
+            960,
+            592
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            910,
+            466,
+            944,
+            500
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            956,
+            502,
+            1130,
+            646
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1090,
+            502,
+            1124,
+            536
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 632,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0632.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            746,
+            334,
+            1130,
+            1080
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            826,
+            334,
+            958,
+            482
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 634,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0634.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            0,
+            450,
+            404,
+            776
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            0,
+            454,
+            44,
+            510
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 822,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0822.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1260,
+            712,
+            1410,
+            878
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1360,
+            804,
+            1404,
+            852
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            1140,
+            444,
+            1186,
+            492
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1150,
+            446,
+            1174,
+            470
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 826,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0826.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            862,
+            482,
+            1080,
+            704
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1024,
+            586,
+            1078,
+            638
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 892,
+      "split": "val",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0892.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            1374,
+            656,
+            1698,
+            820
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1404,
+            660,
+            1482,
+            722
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 894,
+      "split": "val",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0894.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            878,
+            468,
+            1070,
+            700
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            990,
+            472,
+            1032,
+            518
+          ]
+        }
+      ]
+    },
+    {
+      "video_id": "-YcxwiYerZc",
+      "second": 990,
+      "split": "train",
+      "image": "D:\\NoLimit-training\\robrun-v1\\keyframes\\-YcxwiYerZc_0990.jpg",
+      "review": "assistant_visual_seed",
+      "labels": [
+        {
+          "class_id": 0,
+          "xyxy": [
+            942,
+            468,
+            992,
+            558
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            954,
+            470,
+            978,
+            494
+          ]
+        },
+        {
+          "class_id": 0,
+          "xyxy": [
+            1134,
+            550,
+            1194,
+            602
+          ]
+        },
+        {
+          "class_id": 1,
+          "xyxy": [
+            1162,
+            568,
+            1192,
+            596
+          ]
+        }
+      ]
+    }
+  ]
+}

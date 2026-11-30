@@ -1,0 +1,207 @@
+URL: https://makcu.com/en/api/
+Status: 200
+
+MAKCU API — V4.126
+Your browser does not support the audio element.
+Skip to content
+MAK
+CU
+Setup
+API
+Resources
+API
+MCP
+Discord
+Information
+Setup
+Device Control
+XIM
+Troubleshooting
+Verified Mice
+Developers
+Downloads
+Independent Sellers
+Join Discord
+Toggle theme
+Aa
+Unmute audio
+MAKCU API
+V4.126 official API · Current text commands and binary protocol, with legacy compatibility references.
+Last updated
+2026-11-15
+·
+V4.126
+official API compatibility update
+·
+Firmware version & capability matrix →
+Legacy connection compatibility
+·
+V4.126
+Use USB2 CH343, 8N1, no flow control and one reader/writer. Probe 4000000 and 115200 separately. V27/V29 are not V4.027/V4.029.
+Probe with km.version() plus a line ending. V27/V29 echo the queried line; current V4 returns km.MAKCU and a prompt, even with echo enabled. Parse the result line and consume the prompt. Enable streams only after discovery.
+V4.073+: km.baud() queries the applied baud; km.baud(115200|4000000|0) changes it; 0 means 115200. Volatile; send at the working rate, reopen at the new rate. Earlier V4 does not implement text baud.
+km.serial, km.info, km.help and km.catch_* remain unsupported text commands. Physical serial adapters and third-party application compatibility require hardware validation.
+Firmware V4
+·
+V4.126
+(
+official
+)
+—
+commands and per-build notes
+The reference below is V3.x. Current V4 has its own names[] command table plus the separately parsed km.lock_* family. Device settings (LED, polling and controller processing) remain in app.makcu.com.
+V4 uses MAK_API (DE AD | LEN | CMD | PAYLOAD), a different opcode space from the legacy V2/AIO protocol below. See /api/versions for binary payloads and per-build availability.
+Default interpolation: AUTO (255) — follows the interval between injection commands; a value saved by the user (0–100) is restored at power-up. Read with binary 0x1F.
+51
+km names, plus km.lock_*
+Command
+Signature / reply
+Since (default line)
+km.version
+Device identity query
+km.version() -> km.MAKCU followed by CRLF and prompt; never echoed on V4.039+, even with echo on. V27/V29 echo the queried line. Parse the identity result, not the whole response.
+km.MAKCU\r\n>>> ; never echoed on V4.039+; V27/V29 prepend the queried line
+V4.024
+km.device
+Route and report-period query
+km.device() -> route and report-period string, e.g. R:MK;M:8uf;K:8uf;C:0uf
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.echo
+Query or set command echo
+km.echo() query, km.echo(enabled) 0 or 1; echo also governs query replies since V4.018
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.buttons
+Query or configure input change streaming
+km.buttons() query; km.buttons(mode[,period]) mode 0 off, 1/2 prefixed km. + mask + CRLF, 3 bare mask byte; period accepted and ignored (V4.036+).
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.baud
+Legacy get-baud frame
+V4.073+: km.baud() queries the applied baud; km.baud(115200|4000000|0) changes it; 0 means 115200. Volatile; send at the working rate, reopen at the new rate. Earlier V4 does not implement text baud.
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.073
+km.left
+Inject a mouse button or query physical/injected ownership
+km.left() -> 0 none, 1 physical, 2 injected, 3 both; km.left(state) 0 release, 1 press, 2 legacy silent release (V4.039+)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.right
+Inject a mouse button or query physical/injected ownership
+km.right() -> 0 none, 1 physical, 2 injected, 3 both; km.right(state) 0 release, 1 press, 2 legacy silent release (V4.039+)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.middle
+Inject a mouse button or query physical/injected ownership
+km.middle() -> 0 none, 1 physical, 2 injected, 3 both; km.middle(state) 0 release, 1 press, 2 legacy silent release (V4.039+)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.side1
+Inject a mouse button or query physical/injected ownership
+km.side1() -> 0 none, 1 physical, 2 injected, 3 both; km.side1(state) 0 release, 1 press, 2 legacy silent release (V4.039+)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.side2
+Inject a mouse button or query physical/injected ownership
+km.side2() -> 0 none, 1 physical, 2 injected, 3 both; km.side2(state) 0 release, 1 press, 2 legacy silent release (V4.039+)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.move_mask
+Block physical mouse movement per direction (V4).
+km.move_mask(left,right,down,up) - each 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.wheel_mask
+Block physical wheel movement per direction (V4).
+km.wheel_mask(down,up) - each 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.move
+Injected relative move (x:i16 y:i16)
+km.move(x,y), -32768..32767; V4.039+ accepts legacy extra path parameters without using them; spread by mouse injection interpolate (about 4 ms up to 25%, 17 ms at 50%, 42 ms at 80% at 1000 Hz)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.wheel
+Injected wheel (delta:i16)
+km.wheel(delta) -32768..32767
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.move_now
+Request immediate movement; see the V4.086 test-only timing fix
+km.move_now(x,y), -32768..32767; requests a one-report horizon. V4.085 can still smooth over several reports. V4.086 test-only changes this to the next free report, with overflow in following reports.
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+Also available on the V4.030 lineage; absent on V4.032/V4.035. Since denotes continuous availability on the default line.
+V4.036
+km.left_mask
+Block the physical left button; software can still press it (V4).
+km.left_mask(enabled) - 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.right_mask
+Block the physical right button (V4).
+km.right_mask(enabled) - 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.middle_mask
+Block the physical middle button (V4).
+km.middle_mask(enabled) - 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.side1_mask
+Block the physical side1 button (V4).
+km.side1_mask(enabled) - 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.side2_mask
+Block the physical side2 button (V4).
+km.side2_mask(enabled) - 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.down
+Press a HID key
+km.down(key)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.up
+Release a HID key
+km.up(key)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.init
+Clear injected keyboard state
+km.init()
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.press
+Press+release with optional hold
+km.press(key[,hold_ms[,random_range]])
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.string
+Type an ASCII string
+km.string("text") double-quoted ASCII, 0..256 bytes
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.isdown
+Query injected key state
+km.isdown(key) -> physical state 0 or 1
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.multidown
+Press several keys (V4).
+km.multidown(key1,key2,...)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.multiup
+Release several keys (V4).
+km.multiup(key1,key2,...)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.multipress
+Press and release several keys (V4).
+km.multipress(key1,key2,...)
+Queries: <result>\r\n>>> ; mutations silent with echo off; errors: ERR
+V4.024
+km.mask
+Bloc

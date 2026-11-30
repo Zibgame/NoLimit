@@ -1,0 +1,39 @@
+{
+  "checkpoint": "D:\\NoLimit-training\\robrun-v1\\runs\\body-head-v1\\weights\\best.pt",
+  "onnx": "D:\\NoLimit-training\\robrun-v1\\runs\\body-head-v1\\weights\\best.onnx",
+  "classes": {
+    "0": "body",
+    "1": "head"
+  },
+  "validation": {
+    "metrics/precision(B)": 0.8000572354026948,
+    "metrics/recall(B)": 0.5,
+    "metrics/mAP50(B)": 0.5490956020066888,
+    "metrics/mAP50-95(B)": 0.3471828578595318,
+    "fitness": 0.3471828578595318
+  },
+  "test": {
+    "metrics/precision(B)": 0.4744628640938202,
+    "metrics/recall(B)": 0.21875,
+    "metrics/mAP50(B)": 0.31976989109815634,
+    "metrics/mAP50-95(B)": 0.15475663942904808,
+    "fitness": 0.15475663942904808
+  },
+  "test_per_class": [
+    {
+      "class_id": 0,
+      "precision": 0.9489257281876404,
+      "recall": 0.4375,
+      "ap50": 0.554336485493016,
+      "ap50_95": 0.2828001430653175
+    },
+    {
+      "class_id": 1,
+      "precision": 0.0,
+      "recall": 0.0,
+      "ap50": 0.08520329670329672,
+      "ap50_95": 0.026713135792778647
+    }
+  ],
+  "limitation": "Three videos, 147 images with assistant seed annotations. Small temporal holdouts, no independent human review. Head detection remains insufficient."
+}

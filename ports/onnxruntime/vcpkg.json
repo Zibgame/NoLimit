@@ -1,7 +1,0 @@
-{
-  "name": "onnxruntime",
-  "version": "1.23.2",
-  "description": "Official native ONNX Runtime CPU NuGet binary; C ABI for Windows x64.",
-  "license": "MIT",
-  "supports": "windows & x64 & !static"
-}

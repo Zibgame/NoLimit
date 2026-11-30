@@ -1,0 +1,58 @@
+#pragma once
+
+namespace nolimit::aiming {
+// Plain configuration shared by the controller, application and UI adapters.
+// The historical JSON section is still named "tiger" to preserve saved settings.
+struct AimSettings {
+    bool enabled{false};
+    bool auto_fire{false};
+    bool target_head{false};
+    bool track_target{false};     // legacy serialized field; not an active control
+    float aim_fov_degrees{30.0F}; // legacy; fov_radius is the active pixel limit
+    float reaction_time_ms{100.0F};
+    float skill_level{0.7F};
+    float prediction_ticks{0.0F}; // legacy unit: fixed 1/60 second
+    bool prediction_enabled{false};
+    int aim_key{0};           // legacy; the assigned bindings below control activation
+    float smoothing{0.0F};    // 0–100, applied by MotionOutput
+    float hipfire_fov{30.0F}; // legacy serialized fields retained for compatibility
+    float ads_fov{15.0F};
+    bool ads_mode{false};
+    float hitbox_padding{0.0F};
+
+    bool sticky_aim{false};
+    int sticky_threshold{20}; // association radius in pixels
+    int sticky_grace{150};    // retain a missed detection for at most this many ms
+
+    int mouse_method{1};           // MAKCU serial output
+    int movement_path{2};          // legacy; the current controller uses its automatic profile
+    float mouse_sensitivity{1.0F}; // response rate 0–2; never an output-distance multiplier
+    int mouse_jitter{0};           // position-noise amplitude, pixels
+    int tremor_strength{50};       // 0–100 percent
+    int flick_speed{70};           // duration and speed-limit control, 0–100
+    int aim_tolerance{0};        // dead zone for body targets, pixels
+    int aim_tolerance_head{0};   // dead zone for head targets, pixels
+    int head_aim_boundary{0};    // 0=top, 1=center, 2=bottom — position inside head box
+
+    char aim_keybind[32]{};
+    char second_aim_keybind[32]{};
+    int detection_area{1}; // 0=mouse, 1=FOV center, 2=confidence, 3=disabled
+    int aim_boundary{0};   // 0=top, 1=center, 2=bottom
+    int fov_radius{180};   // copied from the overlay's FOV radius, pixels
+
+    bool x_offset_pct_enabled{false};
+    bool y_offset_pct_enabled{false};
+    int x_offset{0};
+    int y_offset{0};
+    int x_offset_pct{50};
+    int y_offset_pct{50};
+
+    // FOV snap system. These controls apply only to detection_area == 1.
+    // snap_strength: 0-100, how aggressively the first frame closes the error.
+    // snap_smoothing: 0-100, light first-order tail on the snap output.
+    // camera_gain: screen pixels moved per raw mouse count in the game.
+    int snap_strength{100};
+    int snap_smoothing{0};
+    float camera_gain{2.0F};
+};
+} // namespace nolimit::aiming

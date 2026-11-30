@@ -13,6 +13,10 @@
     "spdlog",
     "nlohmann-json",
     "onnxruntime",
-    "gtest"
+    "gtest",
+    {
+      "name": "cpp-httplib",
+      "default-features": false
+    }
   ]
 }

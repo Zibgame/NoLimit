@@ -1,0 +1,226 @@
+URL: https://deepwiki.com/guobaren/ESP32-S3-HID-Bridge/2.4-makcu-protocol-implementations-(v2v3v4)
+Status: 200
+
+Makcu Protocol Implementations (V2/V3/V4) | guobaren/ESP32-S3-HID-Bridge | DeepWiki
+Loading...
+Index your code with Devin
+DeepWiki
+DeepWiki
+guobaren/ESP32-S3-HID-Bridge
+Index your code with
+Devin
+Edit Wiki
+Share
+Loading...
+Last indexed:
+27 November 2026
+(
+b709c0
+)
+Overview
+Getting Started and Hardware Setup
+Configuration Files and Profiles
+Repository Map and Contributor Guide
+Firmware (dual_s3_hid_proxy)
+USB Host Path (M Board)
+USB Device Path (P Board)
+UART0 Control and Protocol Router
+Makcu Protocol Implementations (V2/V3/V4)
+Inter-Board UART1 Link
+Motion Smoothing, Stats and Diagnostics
+Firmware Build Configuration and Side Projects
+Windows Host Application (HidBridge.Host)
+Serial Transport Layer
+Makcu Mode Coordination
+Device Statistics and Telemetry
+Input Capture and Forwarding
+Remote Input Servers
+Automation: Macros and Lua
+User Interface
+Firmware Update Service and API
+Protocols and Shared Library
+A5 Frame Protocol (UART0/CDC)
+Makcu Command Reference
+Network APIs (UDP and HTTP)
+Testing, Tools and Diagnostics
+Host Check Suite
+Native Firmware Logic Tests
+Python Diagnostic Tooling
+Build, Release and Vendored Projects
+CI Pipeline
+Local Release Packaging
+Bundled Drivers and Vendored Esparrier
+Glossary
+Menu
+Makcu Protocol Implementations (V2/V3/V4)
+Relevant source files
+firmware/main/button_state_logic.c
+firmware/main/button_state_logic.h
+firmware/main/makcu_v2_logic.c
+firmware/main/makcu_v2_logic.h
+firmware/main/makcu_v4_logic.h
+This page details the firmware-side implementation of the Makcu command protocol suites within the ESP32-S3 HID Bridge firmware. It covers the binary V4 parser architecture, the V2 translation layer, the V3 ASCII subset handling, button state logic, generation/epoch tracking, subscriptions, and stream mode multiplexing.
+1. Makcu V4 Binary & ASCII Command Architecture
+The firmware handles incoming host-side commands through a unified stream parser
+makcu_v4_stream_parser_t
+that evaluates incoming byte streams and dispatches them either to the ASCII line parser
+makcu_v4_ascii_parser_t
+or the binary frame parser
+makcu_v4_binary_parser_t
+.
+Parsed commands are populated into the
+makcu_v4_command_t
+struct, which tracks the transport type (
+makcu_v4_transport_t
+), error state (
+makcu_v4_error_t
+), opcodes, arguments, and payload buffers. The runtime device state is maintained by
+makcu_v4_state_t
+, keeping track of button bitmasks, pointer locations, screen resolution, interpolation settings, and input lease expiration timers.
+Diagram: V4 Command Parsing Pipeline
+Sources:
+firmware/main/makcu_v4_logic.h
+47-118
+,
+firmware/main/makcu_v4_logic.h
+28-91
+2. Makcu V2 Compatibility Layer
+Legacy V2 binary frames are translated into V4 command equivalents using the parsing structures defined in
+makcu_v2_parser_t
+. Incoming V2 frames prefixed with
+0x50
+are consumed via
+makcu_v2_parser_feed
+.
+The translation mapping is executed inside
+dispatch()
+and
+converted()
+functions within
+firmware/main/makcu_v2_logic.c
+. This layer maps older opcodes (such as
+0x08
+,
+0x11
+,
+0x0A
+,
+0x0D
+) to their corresponding V4 binary opcodes (e.g.,
+0x11
+,
+0x12
+,
+0x13
+,
+0x18
+) and normalizes arguments like click durations and payload sizing. Unsupported opcodes trigger an explicit
+MAKCU_V4_ERROR_UNSUPPORTED
+error response.
+Table: V2 to V4 Opcode Mapping Examples
+V2 Opcode
+Description
+V4 Target Opcode
+Validation / Transformation Rules
+0x08
+Button Press/Release
+0x11
+Mapped directly with argument conversion
+0x04
+Click Duration
+0x61
+Length verified to
+3U
+, expanded to
+4U
+(u16 duration)
+0x0D
+Absolute Move
+0x18
+Payload length validated (
+4U
+,
+5U
+, or
+7U
+), trailing zero checks
+0x18
+Wheel Move
+0x19
+Sign extension applied for 16-bit scroll increments
+Sources:
+firmware/main/makcu_v2_logic.c
+1-128
+,
+firmware/main/makcu_v2_logic.h
+1-16
+*
+3. Button State Subscriptions and Logic
+Button tracking, subscription management, and asynchronous telemetry reporting are managed by
+dual_button_state_t
+. This mechanism allows the host to subscribe to button state transitions and receive throttled or event-driven updates.
+The subscription model relies on epoch increments and generation counters:
+observation_epoch
+: Incremented when button states are invalidated
+dual_button_state_invalidate
+.
+generation
+: Incremented on every valid state mutation or subscription toggle
+dual_button_state_set_subscribed
+.
+Heartbeat & Due Checks
+:
+dual_button_state_due
+determines when an update must be transmitted based on dirtiness or the 5ms heartbeat threshold
+DUAL_BUTTON_STATE_HEARTBEAT_US
+.
+Diagram: Button State Lifecycle and Subscriptions
+Sources:
+firmware/main/button_state_logic.h
+10-37
+,
+firmware/main/button_state_logic.c
+1-115
+4. Mode Switching and Baud Changes
+The stream parser operates in three distinct states tracked by
+mode
+inside
+makcu_v4_stream_parser_t
+:
+0
+(Idle)
+: Inspects incoming bytes to determine if the frame starts with ASCII characters or binary packet headers.
+1
+(ASCII Line Mode)
+: Accumulates characters until a carriage return (
+\r
+) or newline (
+\n
+) is encountered, matching against the V3 ASCII command subset.
+2
+(Binary Frame Mode)
+: Parses binary frame headers (length low/high, opcode) followed by the designated payload bytes.
+Mode switching between ASCII and Binary occurs dynamically based on the input signature. Baud rate changes and serial reconfiguration are triggered via control commands processed on UART0/CDC, allowing the host application to negotiate higher communication speeds during runtime.
+Sources:
+firmware/main/makcu_v4_logic.h
+63-68
+,
+firmware/main/makcu_v4_logic.h
+93-118
+*
+Dismiss
+Refresh this wiki
+This wiki was recently refreshed. Please wait
+5
+day
+s
+to refresh again.
+On this page
+Makcu Protocol Implementations (V2/V3/V4)
+1. Makcu V4 Binary & ASCII Command Architecture
+Diagram: V4 Command Parsing Pipeline
+2. Makcu V2 Compatibility Layer
+Table: V2 to V4 Opcode Mapping Examples
+3. Button State Subscriptions and Logic
+Diagram: Button State Lifecycle and Subscriptions
+4. Mode Switching and Baud Changes
