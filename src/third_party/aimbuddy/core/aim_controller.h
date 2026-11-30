@@ -45,6 +45,10 @@ struct AimSettings {
     float anchorRadiusPx = 250.0f;      ///< The finger never travels further than this from its anchor.
 
     // --- Fine tuning ---
+    // NoLimit extensions: optional custom points and delay-aware landing guard.
+    float bodyHeightFraction = -1.0f; ///< Negative keeps upstream anatomical presets.
+    float headHeightFraction = 0.5f;
+    bool guardNearLanding = false; ///< Default preserves upstream behavior.
     bool recordMotion = true; ///< NoLimit transport adapter may acknowledge actual packets instead.
     float maxFingerSpeedPxS = 3200.0f;  ///< Ceiling on finger speed at full strength.
     float deadzoneMinPx = 2.0f;         ///< No movement when this close to the aim point...
@@ -187,6 +191,9 @@ private:
         float errorY = 0.0f;
         float distance = 0.0f;
         float movingShare = 0.0f;  ///< 0 for a target standing still, 1 for one clearly running.
+        float nearShare = 0.0f;
+        float currentDistance = 0.0f;
+        float observationAgeS = 0.0f;
         float deadzone = 0.0f;     ///< Errors smaller than this are left alone.
         bool onTarget() const { return distance <= deadzone; }
     };
@@ -253,7 +260,10 @@ private:
     float crosshairY_ = 0.0f;
 
     // Snapshots of the tracker, kept as members so a step allocates nothing. Pursuit::body points into them.
+    int guardedTargetId_ = -1;
+    bool nearAcquisition_ = false;
     std::array<TrackView, kMaxTracks> nowViews_{};
+    std::array<TrackView, kMaxTracks> capturedViews_{};
     std::array<TrackView, kMaxTracks> futureViews_{};
 
     std::atomic<int> lockedId_{-1};

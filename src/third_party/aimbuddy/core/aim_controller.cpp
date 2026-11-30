@@ -320,6 +320,8 @@ float AimController::advanceClock(int64_t nowNs) {
 }
 
 void AimController::forgetTarget() {
+    guardedTargetId_ = -1;
+    nearAcquisition_ = false;
     lockedId_.store(-1, std::memory_order_relaxed);
     lostSinceNs_ = 0;
     rivalId_ = -1;
@@ -347,7 +349,9 @@ void AimController::rankTargets(const TrackView* views, int count, const ModelPr
             view.phase == TrackPhase::kTentative || isGivenUp(view, lastStepNs_)) {
             continue;
         }
-        const AimPoint point = chooseAimPoint(view, nullptr, settings_.zone);
+        const AimPoint point =
+            chooseAimPoint(view, nullptr, settings_.zone, settings_.bodyHeightFraction,
+                           settings_.headHeightFraction);
         const float distance = std::hypot(point.x - crosshairX_, point.y - crosshairY_);
         const bool isLocked = view.id == lockedId;
         const float reach = isLocked ? settings_.fovRadiusPx * kLockedFovSlack : settings_.fovRadiusPx;
@@ -619,13 +623,62 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
         }
     }
     const TrackView* head = findHeadFor(*body, futureViews_.data(), futureCount, profile);
-    const AimPoint aim = chooseAimPoint(*body, head, settings_.zone);
+    const AimPoint aim = chooseAimPoint(*body, head, settings_.zone, settings_.bodyHeightFraction,
+                                        settings_.headHeightFraction);
 
     pursuit->body = body;
     pursuit->errorX = aim.x - crosshairX_;
     pursuit->errorY = aim.y - crosshairY_;
     pursuit->distance = std::hypot(pursuit->errorX, pursuit->errorY);
     pursuit->movingShare = movingShareOf(*body);
+    const auto& current = nowViews_[chosen];
+    const auto* currentHead = findHeadFor(current, nowViews_.data(), nowCount, profile);
+    const auto currentPoint =
+        chooseAimPoint(current, currentHead, settings_.zone, settings_.bodyHeightFraction,
+                       settings_.headHeightFraction);
+    pursuit->currentDistance =
+        std::hypot(currentPoint.x - crosshairX_, currentPoint.y - crosshairY_);
+    pursuit->observationAgeS = std::max(0.0f, nsToSeconds(nowNs - current.lastSeenNs));
+    const auto proximity = [&](const TrackView& region) {
+        const float ex =
+            std::max(0.0f, std::fabs(region.centerX - crosshairX_) - region.width * .5f);
+        const float ey =
+            std::max(0.0f, std::fabs(region.centerY - crosshairY_) - region.height * .5f);
+        const float band = std::max(12.0f, std::min(region.width, region.height) * .5f);
+        const float share = std::clamp(1.0f - std::hypot(ex, ey) / band, 0.0f, 1.0f);
+        return share * share * (3 - 2 * share);
+    };
+    pursuit->nearShare =
+        proximity(settings_.zone == AimZone::kHead && currentHead ? *currentHead : current);
+    // Budget unobserved commands against the capture-time state, not the
+    // already projected state: subtracting pending travel from both double counts it.
+    const int capturedCount =
+        tracker.snapshot(current.lastSeenNs, capturedViews_.data(), kMaxTracks);
+    for (int i = 0; i < capturedCount; ++i)
+        if (capturedViews_[i].id == current.id) {
+            const auto& captured = capturedViews_[i];
+            const auto* capturedHead =
+                findHeadFor(captured, capturedViews_.data(), capturedCount, profile);
+            const auto capturedPoint =
+                chooseAimPoint(captured, capturedHead, settings_.zone, settings_.bodyHeightFraction,
+                               settings_.headHeightFraction);
+            pursuit->currentDistance =
+                std::hypot(capturedPoint.x - crosshairX_, capturedPoint.y - crosshairY_);
+            pursuit->nearShare =
+                std::max(pursuit->nearShare,
+                         proximity(settings_.zone == AimZone::kHead && capturedHead ? *capturedHead
+                                                                                    : captured));
+            break;
+        }
+
+    // Scope the landing guard to an acquisition which actually started near
+    // the box. A distant acquisition keeps the original response throughout.
+    if (guardedTargetId_ != current.id) {
+        guardedTargetId_ = current.id;
+        nearAcquisition_ = pursuit->nearShare > 0;
+    }
+    if (!nearAcquisition_)
+        pursuit->nearShare = 0;
 
     // The dead zone keeps the finger still when already on target. A moving target must be
     // followed closely, so the dead zone shrinks as the target's speed becomes certain.
@@ -671,9 +724,27 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
     // It does not know whether the player's thumb is already turning the camera along with the target.
     // If it is, the two overshoot a little and the feedback below takes the excess back, which leaves the
     // assist helping a runner only a little, where it helps a strafing target a good deal.
-    const float followShare = pursuit.movingShare * std::clamp(0.5f + settings_.strength, 0.0f, 1.0f) * (1.0f - blindness);
+    const float near = settings_.guardNearLanding ? pursuit.nearShare : 0.0f;
+    const float confidence = std::clamp(motion_->confidence(), 0.0f, 1.0f);
+    const float calibrationShare = std::clamp((confidence - .35f) / .55f, 0.0f, 1.0f);
+    const float horizon = std::max(dt, response.delayS + pursuit.observationAgeS);
+    const float followShare = lerp(1.0f, calibrationShare, near) * pursuit.movingShare *
+                              std::clamp(0.5f + settings_.strength, 0.0f, 1.0f) *
+                              (1.0f - blindness);
     step.x += body.velocityX / gainX * dt * followShare;
     step.y += body.velocityY / gainY * dt * followShare * yDirection;
+    // Do not let stale feed-forward keep driving away from the delayed goal
+    // near landing. Preserve the tangential component and tracking in the dead zone.
+    if (pursuit.distance > pursuit.deadzone && near > 0) {
+        const float away =
+            (step.x * gainX * pursuit.errorX + step.y * gainY * yDirection * pursuit.errorY) /
+            (pursuit.distance * pursuit.distance);
+        if (away < 0) {
+            step.x -= near * (1 - calibrationShare) * away * pursuit.errorX / gainX;
+            step.y -= near * (1 - calibrationShare) * away * pursuit.errorY / gainY * yDirection;
+        }
+    }
+    const float followingSpeed = std::hypot(step.x * gainX, step.y * gainY) / dt;
 
     // Feedback: close a fraction of the remaining error. It aims at the edge of the dead zone, not
     // its centre, so the finger comes to rest instead of twitching.
@@ -682,7 +753,12 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
         const float strength = settings_.strength * lerp(1.0f, settings_.yieldWhileLooking, std::clamp(player.steering, 0.0f, 1.0f));
         const float timeConstant =
             lerp(kSlowestTimeConstantS, kFastestTimeConstantS, std::pow(std::clamp(strength, 0.0f, 1.0f), 0.7f));
-        const float closing = (1.0f - std::exp(-dt / timeConstant)) * stability_ * (1.0f - kBlindClosingLoss * blindness);
+        const float nativeClosing = (1.0f - std::exp(-dt / timeConstant)) * stability_ *
+                                    (1.0f - kBlindClosingLoss * blindness);
+        // Bound loop gain by the age of the observation plus camera delay near
+        // the landing region. This is a displacement budget, not box smoothing.
+        const float closing = lerp(nativeClosing, std::min(nativeClosing, dt / (horizon + dt)),
+                                   near * (1 - calibrationShare));
         step.x += pursuit.errorX * shrink / gainX * closing;
         step.y += pursuit.errorY * shrink / gainY * closing * yDirection;
     }
@@ -697,7 +773,14 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
     float pendingX = 0.0f;
     float pendingY = 0.0f;
     motion_->unseenFinger(&pendingX, &pendingY);
-    const float room = std::max(0.0f, travelCapFor(motion_->confidence(), blindness) - std::hypot(pendingX, pendingY));
+    const float nativeCap = travelCapFor(confidence, blindness);
+    const float movingBudget = followingSpeed * horizon;
+    const float remaining = std::max(0.0f, pursuit.currentDistance - pursuit.deadzone);
+    const float nearCap =
+        std::max(1.0f, (remaining * std::max(.1f, confidence * confidence) + movingBudget) /
+                           std::max(gainX, gainY));
+    const float cap = lerp(nativeCap, std::min(nativeCap, nearCap), near * (1 - calibrationShare));
+    const float room = std::max(0.0f, cap - std::hypot(pendingX, pendingY));
     allowed = std::min(allowed, room);
 
     const float length = std::hypot(step.x, step.y);

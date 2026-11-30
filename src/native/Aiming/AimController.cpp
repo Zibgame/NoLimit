@@ -14,7 +14,9 @@ bool valid(const AimSettings& s) {
            s.mouse_sensitivity <= 2 && std::isfinite(s.camera_gain) && s.camera_gain >= .1F &&
            s.camera_gain <= 8 && s.detection_area >= 0 && s.detection_area <= 2 &&
            s.fov_radius > 0 && s.flick_speed >= 0 && s.flick_speed <= 100 && s.aim_tolerance >= 0 &&
-           s.aim_tolerance <= 100 && s.aim_tolerance_head >= 0 && s.aim_tolerance_head <= 100;
+           s.aim_tolerance <= 100 && s.aim_tolerance_head >= 0 && s.aim_tolerance_head <= 100 &&
+           s.head_height_pct >= 0 && s.head_height_pct <= 100 &&
+           (!s.y_offset_pct_enabled || (s.y_offset_pct >= 0 && s.y_offset_pct <= 100));
 }
 aimbuddy::AimSettings translate(const AimSettings& s) {
     aimbuddy::AimSettings out;
@@ -31,6 +33,9 @@ aimbuddy::AimSettings translate(const AimSettings& s) {
     out.maxFingerSpeedPxS = 800.F + 2400.F * s.flick_speed / 100.F;
     out.anchorX = out.anchorY = 0;
     out.recordMotion = false;
+    out.guardNearLanding = true;
+    out.bodyHeightFraction = s.y_offset_pct_enabled ? s.y_offset_pct / 100.F : -1.F;
+    out.headHeightFraction = s.head_height_pct / 100.F;
     // Virtual touch coordinates only: TouchDown/Up never become mouse clicks.
     return out;
 }
@@ -208,7 +213,8 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
         if (p.views[i].id == info.targetId) {
             const auto& v = p.views[i];
             const auto* h = aimbuddy::findHeadFor(v, p.views.data(), view_count, profile);
-            const auto point = aimbuddy::chooseAimPoint(v, h, p.config.zone);
+            const auto point = aimbuddy::chooseAimPoint(
+                v, h, p.config.zone, p.config.bodyHeightFraction, p.config.headHeightFraction);
             // NoLimit's visual circle is a strict boundary (upstream allows lock slack).
             if (std::hypot(point.x - cx, point.y - cy) > s.fov_radius) {
                 reset();

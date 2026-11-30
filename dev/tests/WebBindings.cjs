@@ -95,6 +95,15 @@ async function stop(){
   await wait(s=>s.settings.tiger.stickyAim===true);
   await page.locator('[data-setting="tiger.stickyGrace"]').evaluate(e=>{e.value='200';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await wait(s=>s.settings.tiger.stickyGrace===200);
+  await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.yOffsetPctEnabled"]')}).click();
+  await wait(s=>s.settings.tiger.yOffsetPctEnabled);
+  await page.locator('[data-setting="tiger.yOffsetPct"]').evaluate(e=>{e.value='18';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await wait(s=>s.settings.tiger.yOffsetPct===18);
+  assert.equal(await page.locator('[data-setting="tiger.aimBoundary"]').isDisabled(),true);
+  await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.targetHead"]')}).click();
+  await wait(s=>s.settings.tiger.targetHead);
+  await page.locator('[data-setting="tiger.headHeightPct"]').evaluate(e=>{e.value='40';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await wait(s=>s.settings.tiger.headHeightPct===40);
   const duplicates=await page.locator('[id]').evaluateAll(nodes=>{const ids=nodes.map(n=>n.id);return ids.filter((id,i)=>ids.indexOf(id)!==i);});
   assert.deepEqual(duplicates,[],'Each control must have a unique ID');
   await page.screenshot({path:path.join(root,'out/benchmarks/aim-desktop.png'),fullPage:true});

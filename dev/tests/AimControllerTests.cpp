@@ -190,6 +190,51 @@ TEST(SceneMotion, MeasuresTranslatedBackgroundAndResetsAcrossGeometryChanges) {
     EXPECT_GT(second.scene_quality, .35);
     EXPECT_EQ(second.motion_from, first.motion_to);
     EXPECT_EQ(second.motion_to, f.captured);
-    f.width=f.height=64;f.bgra.resize(64*64*4);f.captured+=std::chrono::milliseconds(33);
-    DetectionBatch resized;scene.measure(f,resized);EXPECT_EQ(resized.scene_quality,0);EXPECT_EQ(resized.motion_from,Clock::time_point{});
+    f.width = f.height = 64;
+    f.bgra.resize(64 * 64 * 4);
+    f.captured += std::chrono::milliseconds(33);
+    DetectionBatch resized;
+    scene.measure(f, resized);
+    EXPECT_EQ(resized.scene_quality, 0);
+    EXPECT_EQ(resized.motion_from, Clock::time_point{});
+}
+
+TEST(AimBuddyAdapter, CustomBodyHeightCoversFullBoxAndOverridesPreset) {
+    for (int pct : {0, 8, 25, 50, 100}) {
+        AimController c;
+        auto s = config();
+        s.y_offset_pct_enabled = true;
+        s.y_offset_pct = pct;
+        for (int i = 0; i < 3; ++i)
+            (void)tick(c, image(530, 500, i + 1, 1000 + i * 30), s, 1000 + i * 30);
+        ASSERT_TRUE(c.target().found);
+        EXPECT_NEAR(c.aim_point().second, 460 + 80 * pct / 100., .01);
+    }
+}
+TEST(AimBuddyAdapter, MeasuredHeadHeightIsIndependentOfBodyHeight) {
+    for (int pct : {0, 50, 100}) {
+        AimController c;
+        auto s = config();
+        s.target_head = true;
+        s.y_offset_pct_enabled = true;
+        s.y_offset_pct = 90;
+        s.head_height_pct = pct;
+        for (int i = 0; i < 3; ++i)
+            (void)tick(c, image(530, 500, i + 1, 1000 + i * 30, true), s, 1000 + i * 30, 1);
+        ASSERT_TRUE(c.target().found);
+        EXPECT_NEAR(c.aim_point().second, 465 + 14 * pct / 100., .01);
+    }
+}
+TEST(AimBuddyAdapter, CustomHeightRejectsOutOfRangeValues) {
+    AimController c;
+    auto s = config();
+    s.y_offset_pct_enabled = true;
+    s.y_offset_pct = 101;
+    auto out = tick(c, image(530, 500, 1, 1000), s, 1000);
+    EXPECT_FALSE(out.active);
+    EXPECT_EQ(out.dx, 0);
+    s.y_offset_pct = 50;
+    s.head_height_pct = -1;
+    out = tick(c, image(530, 500, 2, 1010), s, 1010);
+    EXPECT_FALSE(out.active);
 }

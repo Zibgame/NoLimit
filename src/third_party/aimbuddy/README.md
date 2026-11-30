@@ -6,9 +6,16 @@ Original directory: app/src/main/cpp/core
 License: AimBuddy Community Free Use License v1.0; see LICENSE.
 
 The 16 initial files plus global_motion.h/.cpp are based on the pinned sources.
-The sole downstream core extension is optional deferred motion recording
-(AimSettings::recordMotion, default true), documented in UPSTREAM.json. NoLimit's adapter is
-src/native/Aiming/AimController.cpp. Changes outside the imported core:
+The downstream extensions are documented in UPSTREAM.json:
+- optional deferred motion recording (recordMotion, default true);
+- optional body/head reference fractions (anatomical defaults preserved);
+- optional near-acquisition displacement budget based on observation age,
+  camera delay and calibration confidence (guardNearLanding, default false).
+
+NoLimit enables the guard only through its adapter. It limits unobserved travel
+rather than smoothing detections. Acquisitions starting far away retain the
+upstream response throughout; unknown camera gain can still cause overshoot.
+NoLimit's adapter is src/native/Aiming/AimController.cpp. Other adaptations:
 - map timestamped NoLimit detections and known head class into the native tracker;
 - map settings to native AimSettings, use a strict visual FOV boundary;
 - translate virtual touch displacements into relative MAKCU counts, preserving fractions;

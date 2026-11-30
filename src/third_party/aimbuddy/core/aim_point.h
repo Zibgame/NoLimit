@@ -87,15 +87,18 @@ inline const TrackView* findHeadFor(const TrackView& body, const TrackView* view
  * head's centre is used because it is measured, not guessed. Otherwise the point is estimated from
  * the shape of the visible box with aimFractionFromTop().
  */
-inline AimPoint chooseAimPoint(const TrackView& body, const TrackView* head, AimZone zone) {
-    if (head != nullptr && zone != AimZone::kCenter) {
+inline AimPoint chooseAimPoint(const TrackView& body, const TrackView* head, AimZone zone,
+                               float bodyFraction = -1.0f, float headFraction = 0.5f) {
+    const bool customBody = bodyFraction >= 0.0f;
+    if (head != nullptr && zone != AimZone::kCenter && (zone == AimZone::kHead || !customBody)) {
         const float halfW = body.width * 0.5f;
         const float top = body.centerY - body.height * 0.5f;
         const bool insideColumn = head->centerX >= body.centerX - halfW && head->centerX <= body.centerX + halfW;
         const bool inUpperHalf = head->centerY >= top - head->height && head->centerY <= top + body.height * 0.5f;
         if (insideColumn && inUpperHalf) {
             if (zone == AimZone::kHead) {
-                return {head->centerX, head->centerY};
+                return {head->centerX, head->centerY - head->height * .5f +
+                                           head->height * std::clamp(headFraction, 0.0f, 1.0f)};
             }
             // Chest: just below the head, as far down as a head is tall.
             return {head->centerX, head->centerY + head->height * 1.5f};
@@ -103,7 +106,8 @@ inline AimPoint chooseAimPoint(const TrackView& body, const TrackView* head, Aim
     }
     const float ratio = body.height / std::max(body.width, 1.0f);
     const float top = body.centerY - body.height * 0.5f;
-    return {body.centerX, top + body.height * aimFractionFromTop(ratio, zone)};
+    return {body.centerX, top + body.height * (customBody ? std::clamp(bodyFraction, 0.0f, 1.0f)
+                                                          : aimFractionFromTop(ratio, zone))};
 }
 
 }  // namespace aimbuddy

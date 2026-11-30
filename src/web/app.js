@@ -96,11 +96,15 @@ $("#tiger-controls").innerHTML=tigerStatusBar+
   kushToggle('tiger.targetHead','Tête prioritaire')+
   '<p class="kush-hint">AimBuddy associe la tête à un corps suivi. La classe tête se définit dans ESP ; sans classe connue, la position haute est estimée depuis le corps.</p>'+
   kushSelect('tiger.detectionArea','Sélection',[['1','Centre du FOV'],['0','Curseur'],['2','Confiance'],['3','Désactivé']])+
-  kushSelect('tiger.aimBoundary','Sans priorité tête',[['0','Poitrine'],['1','Centre']]))+
+  kushSelect('tiger.aimBoundary','Position anatomique automatique',[['0','Poitrine'],['1','Centre']])+
+  kushToggle('tiger.yOffsetPctEnabled','Hauteur du corps personnalisée')+
+  kushSlider('tiger.yOffsetPct','Hauteur dans le corps',0,100,1,' %')+
+  kushSlider('tiger.headHeightPct','Hauteur dans la tête',0,100,1,' %')+
+  '<p class="kush-hint">0 % = haut, 50 % = milieu, 100 % = bas. La tête mesurée garde la priorité si activée ; sinon le pourcentage du corps remplace la position automatique.</p>')+
  kushSection('Tolérance AimBuddy',
   kushSlider('tiger.aimTolerance','Tolérance minimale corps',0,50,1,' px')+
   kushSlider('tiger.aimToleranceHead','Tolérance avec priorité tête',0,50,1,' px')+
-  '<p class="kush-hint">0 conserve le minimum natif de 2 px. La tolérance tient aussi compte de la hauteur et du mouvement de la cible. Les anciens paramètres de snapping, tremblement, offsets et réaction sont retirés.</p>');
+  '<p class="kush-hint">0 conserve le minimum natif de 2 px. La tolérance tient aussi compte de la hauteur et du mouvement de la cible. Les anciens paramètres de snapping, tremblement et réaction sont retirés.</p>');
 // Presentation columns keep related cards together without changing controls.
 const tigerCards=[...$("#tiger-controls").querySelectorAll(".kush-card")];
 const tigerColumns=document.createElement("div");tigerColumns.className="tiger-columns";
@@ -133,6 +137,7 @@ function connection(ok){
  $("#side-connection").textContent=ok?"Moteur connecté":"Moteur arrêté";
  $$("[data-setting], [data-preset], [data-color], .keybind-capture, .keybind-clear, .keybind-mouse-choice, #makcu-self-test, #makcu-refresh, #makcu-port, #apply-model, #apply-media, #screen-source, #reload, #quit, #model-file, #media-file, #balanced-defaults").forEach(el=>el.disabled=!ok||el.hasAttribute("data-unavailable")||(el.id==="makcu-self-test"&&makcuTesting));
  if(!ok){$$(".model-entry button").forEach(el=>el.disabled=true);keybindCapture.cancel();$("#save-status").textContent="Application hors ligne";}
+ updateLabels(); // Preserve setting-specific disabled states after each connection poll.
 }
 async function session(){const r=await fetch("/api/session",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Connexion locale indisponible");token=(await r.json()).token;}
 async function request(path,{method="GET",body,upload=false,retry=true}={}){
@@ -149,6 +154,9 @@ function updateLabels(){
  $$("[data-hex]").forEach(el=>el.textContent=String(get(settings,el.dataset.hex)).toUpperCase());
  $$("[data-value]").forEach(el=>{let v=get(settings,el.dataset.value);el.textContent=el.hasAttribute("data-percent")?Math.round(v*100)+" %":Number(v).toLocaleString("fr-FR",{maximumFractionDigits:2})+(el.dataset.unit||"");});
  $$('input[type="range"][data-setting]').forEach(el=>{const v=Number(get(settings,el.dataset.setting));el.style.setProperty("--progress",((v-Number(el.min))/(Number(el.max)-Number(el.min))*100)+"%");});
+ $('[data-setting="tiger.yOffsetPct"]').disabled=!connected||!settings.tiger.yOffsetPctEnabled;
+ $('[data-setting="tiger.aimBoundary"]').disabled=!connected||settings.tiger.yOffsetPctEnabled;
+ $('[data-setting="tiger.headHeightPct"]').disabled=!connected||!settings.tiger.targetHead;
  $("#style-caption").textContent=settings.boxes.style==="corners"?"Coins uniquement":"Cadres complets";
  $("#style-width").textContent=settings.boxes.width+" px";
  $("#makcu-self-test").disabled=!connected||makcuTesting;

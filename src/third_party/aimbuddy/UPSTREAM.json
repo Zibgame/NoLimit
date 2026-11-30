@@ -76,7 +76,8 @@
     }
   ],
   "modifications": {
-    "core/aim_controller.h": "Optional recordMotion flag, true by default, for deferred transport acknowledgment.",
-    "core/aim_controller.cpp": "Skip planned float motion recording only when the adapter explicitly defers it."
+    "core/aim_controller.h": "Optional recordMotion flag (default true), custom point fractions and near-acquisition landing guard (default off); preallocated capture-time snapshots.",
+    "core/aim_controller.cpp": "Deferred recording of acknowledged packets; optional observation-age and calibration-confidence based budget for near acquisitions, including feed-forward; distant acquisition preserves upstream response.",
+    "core/aim_point.h": "Optional body/head vertical fractions; defaults preserve upstream anatomical positions."
   }
 }

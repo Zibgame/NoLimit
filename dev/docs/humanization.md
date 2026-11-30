@@ -19,3 +19,8 @@ mappÃ©s. Le gain camÃ©ra configurÃ© est une valeur initiale ; les mesures de scÃ
 
 La licence spÃ©cifique impose gratuitÃ©, attribution et mÃªme licence aux dÃ©rivÃ©s.
 Ce moteur ne constitue pas une garantie de comportement humain ni de prÃ©cision.
+
+La hauteur du corps peut être réglée librement de 0 à 100 % avec activation
+explicite ; sinon les positions anatomiques restent utilisées. La tête mesurée
+a une hauteur indépendante (50 % par défaut). Ces positions sont communes à
+la poursuite et à la vérification du FOV, et sont persistées dans les préférences.

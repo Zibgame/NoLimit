@@ -75,7 +75,7 @@ Json tiger_json(const aiming::AimSettings& t) {
         {"mouseSensitivity",t.mouse_sensitivity},{"mouseJitter",t.mouse_jitter},
         {"tremorStrength",t.tremor_strength},{"flickSpeed",t.flick_speed},{"snapStrength",t.snap_strength},{"snapSmoothing",t.snap_smoothing},{"cameraGain",t.camera_gain},
         {"aimTolerance",t.aim_tolerance},{"aimToleranceHead",t.aim_tolerance_head},
-        {"headAimBoundary",t.head_aim_boundary},
+        {"headAimBoundary",t.head_aim_boundary},{"headHeightPct",t.head_height_pct},
         {"aimKeybind",t.aim_keybind},{"secondAimKeybind",t.second_aim_keybind},
         {"detectionArea",t.detection_area},{"aimBoundary",t.aim_boundary},{"fovRadius",t.fov_radius},
         {"xOffsetPctEnabled",t.x_offset_pct_enabled},{"yOffsetPctEnabled",t.y_offset_pct_enabled},
@@ -111,6 +111,7 @@ aiming::AimSettings parse_tiger(const Json& j) {
     t.aim_tolerance=integer(j,"aimTolerance",0,100);
     t.aim_tolerance_head=integer(j,"aimToleranceHead",0,100);
     t.head_aim_boundary=integer(j,"headAimBoundary",0,2);
+    t.head_height_pct=integer(j,"headHeightPct",0,100);
     const auto binding=[&](const char* key,char (&destination)[32]) {
         const auto value=j.value(key,std::string{});
         if(value.size()>31 || (!value.empty() && !input::virtual_key(value)))

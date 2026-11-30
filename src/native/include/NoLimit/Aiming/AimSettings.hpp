@@ -34,9 +34,10 @@ struct AimSettings {
     int mouse_jitter{0};           // position-noise amplitude, pixels
     int tremor_strength{50};       // 0–100 percent
     int flick_speed{70};           // duration and speed-limit control, 0–100
-    int aim_tolerance{0};        // dead zone for body targets, pixels
-    int aim_tolerance_head{0};   // dead zone for head targets, pixels
-    int head_aim_boundary{0};    // 0=top, 1=center, 2=bottom — position inside head box
+    int aim_tolerance{0};          // dead zone for body targets, pixels
+    int aim_tolerance_head{0};     // dead zone for head targets, pixels
+    int head_height_pct{50};       // 0=top, 100=bottom of a measured head box
+    int head_aim_boundary{0};      // 0=top, 1=center, 2=bottom — position inside head box
 
     char aim_keybind[32]{};
     char second_aim_keybind[32]{};
