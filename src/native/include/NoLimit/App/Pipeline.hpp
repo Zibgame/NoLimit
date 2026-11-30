@@ -13,7 +13,8 @@ namespace nolimit::app {
 class Pipeline final {
 public:
     explicit Pipeline(std::filesystem::path source,
-                      std::unique_ptr<inference::IDetector> detector = std::make_unique<inference::DemoDetector>(), HMONITOR monitor=nullptr);
+                      std::unique_ptr<inference::IDetector> detector = std::make_unique<inference::DemoDetector>(), HMONITOR monitor=nullptr,
+                      std::uint32_t center_crop=0);
     ~Pipeline();
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
@@ -38,6 +39,7 @@ private:
     LatestMailbox<Frame> frames_;
     LatestMailbox<DetectionBatch> results_;
     std::unique_ptr<inference::IDetector> detector_;
+    std::uint32_t center_crop_{};
     Frame inference_frame_; // accessed only by inference thread, or after join
     std::atomic<bool> eof_{};
     std::atomic<std::uint64_t> captured_{}, inferred_{};

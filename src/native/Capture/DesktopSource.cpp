@@ -33,7 +33,9 @@ private:
 };
 class DesktopSource final : public IFrameSource {
 public:
-    DesktopSource(HMONITOR monitor, std::stop_token stop,DesktopUpdates updates) : stop_(stop),heartbeat_(updates==DesktopUpdates::with_heartbeat) {
+    DesktopSource(HMONITOR monitor, std::stop_token stop,DesktopUpdates updates,
+                  std::uint32_t center_crop=0)
+        : stop_(stop),heartbeat_(updates==DesktopUpdates::with_heartbeat),crop_side_(center_crop) {
         ComPtr<IDXGIFactory1> factory;
         check(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())), "Desktop DXGI factory");
         for(UINT a=0;;++a) {
@@ -61,64 +63,110 @@ public:
     }
     bool read(Frame& frame) override {
         while(!stop_.stop_requested()) {
-            DXGI_OUTDUPL_FRAME_INFO info{};
-            ComPtr<IDXGIResource> resource;
-            const auto result=duplication_->AcquireNextFrame(50,&info,&resource);
-            if(result==DXGI_ERROR_WAIT_TIMEOUT) {
-                if(heartbeat_ && staging_){frame.unchanged=true;return true;}
-                continue;
-            }
-            if(result==DXGI_ERROR_ACCESS_LOST) { duplicate(); continue; }
-            check(result,"AcquireNextFrame");
-            AcquiredFrame acquired(duplication_.Get());
-            // DXGI also wakes for cursor updates. No new desktop image exists then.
-            if(info.LastPresentTime.QuadPart==0) {
-                ++pointer_updates_skipped_;
-                if(heartbeat_ && staging_){frame.unchanged=true;frame.pointer_updates_skipped=pointer_updates_skipped_;return true;}
-                continue;
-            }
-            const auto capture_started=Clock::now();
-            frame.unchanged=false;frame.captured=capture_started;
-            ComPtr<ID3D11Texture2D> texture;
-            check(resource.As(&texture),"Desktop texture");
-            D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
-            if(desc.Width==0 || desc.Height==0 || desc.Width>8192 || desc.Height>8192 ||
-               desc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM) throw std::runtime_error("Unsupported desktop texture");
-            if(!staging_ || width_!=desc.Width || height_!=desc.Height) {
-                staging_.Reset();width_=desc.Width;height_=desc.Height;
-                desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;
-                desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
-                check(device_->CreateTexture2D(&desc,nullptr,&staging_),"Desktop staging texture");
-            }
-            context_->CopyResource(staging_.Get(),texture.Get());
-            TextureMap map(context_.Get(),staging_.Get());
-            const bool swapped=rotation_==DXGI_MODE_ROTATION_ROTATE90 || rotation_==DXGI_MODE_ROTATION_ROTATE270;
-            frame.width=swapped?height_:width_;frame.height=swapped?width_:height_;
-            frame.bgra.resize(static_cast<std::size_t>(frame.width)*frame.height*4);
-            const auto* data=static_cast<const BYTE*>(map.get().pData);
-            if(rotation_==DXGI_MODE_ROTATION_IDENTITY || rotation_==DXGI_MODE_ROTATION_UNSPECIFIED) {
-                for(UINT y=0;y<frame.height;++y)
-                    std::memcpy(frame.bgra.data()+static_cast<std::size_t>(y)*frame.width*4,
-                                data+static_cast<std::size_t>(y)*map.get().RowPitch,frame.width*4);
-            } else {
-                for(UINT y=0;y<frame.height;++y) for(UINT x=0;x<frame.width;++x) {
-                    UINT source_x{},source_y{};
-                    if(rotation_==DXGI_MODE_ROTATION_ROTATE90) {source_x=y;source_y=height_-1-x;}
-                    else if(rotation_==DXGI_MODE_ROTATION_ROTATE180) {source_x=width_-1-x;source_y=height_-1-y;}
-                    else {source_x=width_-1-y;source_y=x;}
-                    std::memcpy(frame.bgra.data()+(static_cast<std::size_t>(y)*frame.width+x)*4,
-                                data+static_cast<std::size_t>(source_y)*map.get().RowPitch+source_x*4,4);
+            // Wait for the next desktop update, then drain every queued update.
+            // Each pixel frame is copied and released before the next acquire
+            // (DXGI pairs every acquire with its release), so the last copy
+            // wins and the returned image is always the freshest. Without this
+            // drain, a busy desktop is consumed oldest-first and the queue
+            // silently adds tens of ms of hidden staleness, plus one GPU
+            // readback per queued frame.
+            bool have_image=false;
+            frame.capture_ms=0;
+            for(bool first=true;;first=false) {
+                DXGI_OUTDUPL_FRAME_INFO info{};
+                ComPtr<IDXGIResource> resource;
+                const auto result=duplication_->AcquireNextFrame(first?50:0,&info,&resource);
+                if(result==DXGI_ERROR_WAIT_TIMEOUT) break;
+                if(result==DXGI_ERROR_ACCESS_LOST) { duplicate(); break; }
+                check(result,"AcquireNextFrame");
+                AcquiredFrame acquired(duplication_.Get());
+                // DXGI also wakes for cursor updates. No new desktop image exists then.
+                if(info.LastPresentTime.QuadPart==0) {
+                    ++pointer_updates_skipped_;
+                    continue;
                 }
+                copy_image(resource.Get(),frame);
+                have_image=true;
             }
-            frame.pointer_updates_skipped=pointer_updates_skipped_;
-            frame.desktop=true;frame.desktop_left=left_;frame.desktop_top=top_;
-            frame.capture_ms=milliseconds(Clock::now()-capture_started);
-            frame.media_time=std::chrono::duration_cast<std::chrono::nanoseconds>(frame.captured-epoch_);
-            return true;
+            if(stop_.stop_requested()) return false;
+            if(have_image) {
+                frame.pointer_updates_skipped=pointer_updates_skipped_;
+                return true;
+            }
+            if(heartbeat_ && staging_){frame.unchanged=true;frame.pointer_updates_skipped=pointer_updates_skipped_;return true;}
         }
         return false;
     }
 private:
+    void copy_image(IDXGIResource* resource, Frame& frame) {
+        const auto capture_started=Clock::now();
+        frame.unchanged=false;
+        ComPtr<ID3D11Texture2D> texture;
+        check(resource->QueryInterface(IID_PPV_ARGS(texture.GetAddressOf())),"Desktop texture");
+        D3D11_TEXTURE2D_DESC desc{};texture->GetDesc(&desc);
+        if(desc.Width==0 || desc.Height==0 || desc.Width>8192 || desc.Height>8192 ||
+           desc.Format!=DXGI_FORMAT_B8G8R8A8_UNORM) throw std::runtime_error("Unsupported desktop texture");
+        // Center crop on the GPU when the analysis only uses a centered
+        // region: the readback, the PCIe transfer and the CPU copy shrink
+        // from the full desktop to the crop, which directly lowers the
+        // per-frame capture cost and the GPU contention with inference.
+        // Rotated outputs keep the full copy (crop is applied on CPU later).
+        const bool identity=rotation_==DXGI_MODE_ROTATION_IDENTITY ||
+                            rotation_==DXGI_MODE_ROTATION_UNSPECIFIED;
+        const UINT side=identity && crop_side_ ? std::min({crop_side_,desc.Width,desc.Height}) : 0;
+        if(!staging_ || width_!=desc.Width || height_!=desc.Height) {
+            staging_.Reset();width_=desc.Width;height_=desc.Height;
+            desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.MiscFlags=0;
+            desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+            if(side){desc.Width=side;desc.Height=side;}
+            check(device_->CreateTexture2D(&desc,nullptr,&staging_),"Desktop staging texture");
+        }
+        if(side) {
+            // Recreate the staging texture if the crop size changed.
+            D3D11_TEXTURE2D_DESC have{};staging_->GetDesc(&have);
+            if(have.Width!=side || have.Height!=side) {
+                staging_.Reset();
+                D3D11_TEXTURE2D_DESC cropped=desc;
+                cropped.Usage=D3D11_USAGE_STAGING;cropped.BindFlags=0;cropped.MiscFlags=0;
+                cropped.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+                cropped.Width=side;cropped.Height=side;
+                check(device_->CreateTexture2D(&cropped,nullptr,&staging_),"Desktop staging texture");
+            }
+            D3D11_BOX box{};
+            box.left=(width_-side)/2;box.top=(height_-side)/2;
+            box.right=box.left+side;box.bottom=box.top+side;box.back=1;
+            context_->CopySubresourceRegion(staging_.Get(),0,0,0,0,texture.Get(),0,&box);
+        } else
+            context_->CopyResource(staging_.Get(),texture.Get());
+        TextureMap map(context_.Get(),staging_.Get());
+        const bool swapped=rotation_==DXGI_MODE_ROTATION_ROTATE90 || rotation_==DXGI_MODE_ROTATION_ROTATE270;
+        frame.width=side?side:(swapped?height_:width_);
+        frame.height=side?side:(swapped?width_:height_);
+        frame.bgra.resize(static_cast<std::size_t>(frame.width)*frame.height*4);
+        const auto* data=static_cast<const BYTE*>(map.get().pData);
+        if(identity) {
+            for(UINT y=0;y<frame.height;++y)
+                std::memcpy(frame.bgra.data()+static_cast<std::size_t>(y)*frame.width*4,
+                            data+static_cast<std::size_t>(y)*map.get().RowPitch,frame.width*4);
+        } else {
+            for(UINT y=0;y<frame.height;++y) for(UINT x=0;x<frame.width;++x) {
+                UINT source_x{},source_y{};
+                if(rotation_==DXGI_MODE_ROTATION_ROTATE90) {source_x=y;source_y=height_-1-x;}
+                else if(rotation_==DXGI_MODE_ROTATION_ROTATE180) {source_x=width_-1-x;source_y=height_-1-y;}
+                else {source_x=width_-1-y;source_y=x;}
+                std::memcpy(frame.bgra.data()+(static_cast<std::size_t>(y)*frame.width+x)*4,
+                            data+static_cast<std::size_t>(source_y)*map.get().RowPitch+source_x*4,4);
+            }
+        }
+        frame.desktop=true;
+        frame.desktop_left=left_+(side?static_cast<LONG>((width_-side)/2):0);
+        frame.desktop_top=top_+(side?static_cast<LONG>((height_-side)/2):0);
+        // The freshest copy defines the capture instant; capture_ms accumulates
+        // the copy cost of every image drained during this read.
+        frame.captured=Clock::now();
+        frame.capture_ms+=milliseconds(frame.captured-capture_started);
+        frame.media_time=std::chrono::duration_cast<std::chrono::nanoseconds>(frame.captured-epoch_);
+    }
     void duplicate() {
         staging_.Reset();width_=0;height_=0;
         duplication_.Reset();
@@ -129,6 +177,7 @@ private:
     }
     std::stop_token stop_;
     bool heartbeat_{};
+    std::uint32_t crop_side_{};
     Clock::time_point epoch_{Clock::now()};
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> context_;
@@ -141,7 +190,9 @@ private:
     DXGI_MODE_ROTATION rotation_{DXGI_MODE_ROTATION_IDENTITY};
 };
 }
-std::unique_ptr<IFrameSource> make_desktop_source(HMONITOR monitor, std::stop_token stop,DesktopUpdates updates) {
-    return std::make_unique<DesktopSource>(monitor,stop,updates);
+std::unique_ptr<IFrameSource> make_desktop_source(HMONITOR monitor, std::stop_token stop,
+                                                  DesktopUpdates updates,
+                                                  std::uint32_t center_crop) {
+    return std::make_unique<DesktopSource>(monitor,stop,updates,center_crop);
 }
 }

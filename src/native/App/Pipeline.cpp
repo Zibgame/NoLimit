@@ -3,8 +3,8 @@
 #include <NoLimit/Core/Windows.hpp>
 #include <algorithm>
 namespace nolimit::app {
-Pipeline::Pipeline(std::filesystem::path path, std::unique_ptr<inference::IDetector> detector, HMONITOR monitor)
-    : detector_(std::move(detector)) {
+Pipeline::Pipeline(std::filesystem::path path, std::unique_ptr<inference::IDetector> detector, HMONITOR monitor, std::uint32_t center_crop)
+    : detector_(std::move(detector)), center_crop_(center_crop) {
     if (!detector_) throw std::invalid_argument("Pipeline requires a detector");
     capture_thread_=std::jthread([this,path=std::move(path),monitor](std::stop_token stop){ capture_loop(stop,path,monitor); });
     inference_thread_=std::jthread([this](std::stop_token stop){ inference_loop(stop); });
@@ -37,7 +37,7 @@ void Pipeline::replace_detector(std::unique_ptr<inference::IDetector> detector) 
 void Pipeline::capture_loop(const std::stop_token stop, const std::filesystem::path& path, HMONITOR monitor) {
     try {
         ComApartment apartment;
-        auto source=monitor ? capture::make_desktop_source(monitor,stop,capture::DesktopUpdates::with_heartbeat) : capture::make_source(path);
+        auto source=monitor ? capture::make_desktop_source(monitor,stop,capture::DesktopUpdates::with_heartbeat,center_crop_) : capture::make_source(path);
         Frame frame;
         std::uint64_t sequence=0;
         const auto epoch=Clock::now();

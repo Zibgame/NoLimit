@@ -59,6 +59,7 @@ Options parse_options(const std::filesystem::path& directory) {
         else if(arg==L"--confidence")options.yolo.confidence=std::stof(value());
         else if(arg==L"--iou")options.yolo.iou=std::stof(value());
         else if(arg==L"--class")options.yolo.class_filter=std::stoi(value());
+        else if(arg==L"--capture-size")options.yolo.capture_size=std::stoi(value());
         else if(arg==L"--web-port"){options.web_port=std::stoi(value());if(options.web_port<0 || options.web_port>65535)throw std::runtime_error("Invalid web port");}
         else if(arg==L"--no-browser")options.no_browser=true;
         else if(arg==L"--format") {
@@ -184,7 +185,8 @@ int run() {
         if(reuse_capture){ready.detector=std::move(detector);return ready;}
         if(request.screen&&!excluded)throw std::runtime_error("Overlay capture exclusion unavailable");
         const auto monitor=request.screen?displays[request.monitor_index].handle:nullptr;
-        ready.pipeline=std::make_unique<app::Pipeline>(request.source,std::move(detector),monitor);
+        ready.pipeline=std::make_unique<app::Pipeline>(request.source,std::move(detector),monitor,
+                                                       request.yolo.capture_size>0?static_cast<std::uint32_t>(request.yolo.capture_size):0);
         // Validate the source on the loading worker before replacing a working
         // session. No wait or file decoding is performed by the render thread.
         const auto deadline=Clock::now()+std::chrono::seconds(5);
