@@ -28,6 +28,9 @@ inline constexpr std::size_t max_detections = 256;
 struct DetectionBatch {
     std::uint64_t sequence{},pointer_updates_skipped{};
     Clock::time_point captured{}, completed{};
+    Clock::time_point motion_from{},motion_to{};
+    float scene_dx{},scene_dy{},scene_quality{};
+    double scene_motion_ms{};
     std::uint32_t width{}, height{};
     bool desktop{};
     int desktop_left{}, desktop_top{};

@@ -74,66 +74,33 @@ const kushSelect = (setting, label, items) => '<div class="kush-select-row"><lab
 const kushSection = (title, content) => '<section class="kush-card"><div class="kush-card-header"><span class="tiger-section-icon">'+icon("tune")+'</span><h2>'+title+'</h2></div><div class="kush-card-body">'+content+'</div></section>';
 const kushActionBtn = (label, id) => '<button id="'+id+'" class="kush-action-btn">'+label+'</button>';
 
-const tigerStatusBar = '<div class="tiger-status-bar"><div class="tiger-status-item"><span class="stat-label">Statut</span><span class="status-row"><span class="status-indicator" id="tiger-status-dot"></span><span id="tiger-status-text">Inactif</span></span></div><div class="tiger-status-item"><span class="stat-label">Phase</span><span id="tiger-phase">—</span></div><div class="tiger-status-item"><span class="stat-label">Clics demandés</span><span id="tiger-shots">0</span></div><div class="tiger-status-item"><span class="stat-label">Sortie MAKCU</span><span id="tiger-acc">—</span></div></div>';
+const tigerStatusBar = '<div class="tiger-status-bar"><div class="tiger-status-item"><span class="stat-label">Statut</span><span class="status-row"><span class="status-indicator" id="tiger-status-dot"></span><span id="tiger-status-text">Inactif</span></span></div><div class="tiger-status-item"><span class="stat-label">Phase</span><span id="tiger-phase">—</span></div><div class="tiger-status-item"><span class="stat-label">Moteur</span><span id="tiger-shots">AimBuddy</span></div><div class="tiger-status-item"><span class="stat-label">Sortie MAKCU</span><span id="tiger-acc">—</span></div></div>';
 
-$("#tiger-controls").innerHTML = tigerStatusBar +
-  // === Core & Sticky Aim ===
-  kushSection('Activation et suivi' +
-    '<span class="kush-sub">Activation du module et options de suivi.</span>',
-    kushToggle('tiger.enabled', 'Activer Aim Assist') +
-    kushToggle('tiger.stickyAim', 'Sticky Aim') +
-    kushSlider('tiger.stickyThreshold', 'Rayon d’association Sticky Aim', 0, 100, 1, ' px') +
-    kushSlider('tiger.stickyGrace', 'Maintien après une détection manquée', 0, 300, 5, ' ms') +
-    '<p class="kush-hint">Sticky Aim privilégie une détection proche de la précédente et conserve brièvement sa dernière position. Tous les mouvements utilisent le même profil. Un raccourci maintenu reste nécessaire.</p>'
-  ) +
-  // === Mouse & Trajectory ===
-  kushSection('Souris et trajectoire' +
-    '<span class="kush-sub">Méthode de sortie et réglages du mouvement.</span>',
-    kushSelect('tiger.mouseMethod', 'Méthode de sortie', [['1', 'MAKCU USB série (recommandé)']]) +
-    '<div class="kush-select-row"><label>Trajectoire</label><span>Profil automatique</span></div><p class="kush-hint">En mode FOV, un système de snapping dédié ferme l’écart en une image, et le gain caméra puis suit la cible avec une avance de vitesse. Le gain se recalibre automatiquement sur les mouvements observés. Force et lissage du snapping règlent l’agressivité ; le gain caméra convertit les crans souris en pixels écran. Les autres modes conservent leur profil automatique.</p>' +
-    '<div class=kush-makcu-section>' +
-    '<select id="makcu-port" aria-label="Port MAKCU"><option value="COM3">COM3 · port par défaut</option></select>' +
-    '<div class="makcu-actions"><button id="makcu-refresh" class="secondary-button" type="button">Actualiser</button><button id="makcu-self-test" class="primary-button" type="button">Tester MAKCU · 3 mouvements</button></div>' +
- '<p id="makcu-status" class="kush-hint" role="status">Le test envoie trois déplacements sans clic. Aim est mis en pause pendant le test puis reprend avec vos réglages.</p></div>' +
-    kushSlider('tiger.mouseSensitivity', 'Réactivité du mouvement', 0, 2, 0.05, '') +
-    '<p class="kush-hint">Ajuste la durée et la fréquence des corrections dans la limite de vitesse du profil. Zéro suspend les mouvements. En mode FOV, la réactivité du snapping est réglée par « Force du snapping FOV ».</p>' +
-    kushSlider('tiger.tremorStrength', 'Force du tremblement', 0, 100, 1, ' %') +
-    '<p id="fov-stability-hint" class="kush-hint">En mode FOV, les tremblements ajoutés sont suspendus pour stabiliser le point visé.</p>' +
-    kushSlider('tiger.flickSpeed', 'Vitesse du flick', 0, 100, 1, ' %') + 
-    kushSlider('tiger.aimTolerance', 'Lissage cible corps', 0, 50, 1, ' px') +
-    kushSlider('tiger.aimToleranceHead', 'Lissage cible tete', 0, 50, 1, ' px') +
-    kushSlider('tiger.smoothing', 'Lissage (hors FOV)', 0, 100, 1, ' %') +
-    kushSlider('tiger.snapStrength', 'Force du snapping FOV', 0, 100, 1, ' %') +
-    kushSlider('tiger.snapSmoothing', 'Lissage du snapping FOV', 0, 100, 1, ' %') +
-    kushSlider('tiger.cameraGain', 'Gain caméra (px par cran)', 0.5, 4, 0.05, ' px') +
-    kushSlider('tiger.reactionTime', 'Delai de reaction minimal', 0, 350, 10, ' ms')
-  ) +
-  // === Targeting & Keybinds ===
-  kushSection('Raccourcis et sélection' +
-    '<span class="kush-sub">Deux raccourcis indépendants, un seul suffit.</span>',
-    '<div class="kush-keybind-row"><label>Raccourci principal</label>'+keybindField('tiger.aimKeybind', 'Raccourci principal')+'</div>' +
-    '<div class="kush-keybind-row"><label>Raccourci secondaire</label>'+keybindField('tiger.secondAimKeybind', 'Raccourci secondaire')+'</div>' +
-    '<p class="kush-hint">Cliquez sur le champ ou Définir, puis appuyez sur une touche ou un bouton souris. La liste permet aussi de choisir directement un bouton souris. Échap annule. Une seule touche maintenue parmi les deux suffit. Effacer retire une affectation.</p>' +
-    kushToggle('tiger.targetHead', 'Cibler la tête de préférence') +
-    '<p class="kush-hint">Tête prioritaire lorsqu’elle est détectée. Sans tête : viseur libre à l’intérieur du corps, recentrage doux au bord ou à l’extérieur. Une tête associée qui réapparaît reprend immédiatement la priorité. Sans classe tête connue dans ESP, la sélection habituelle est conservée.</p>' +
-    kushSelect('tiger.detectionArea', 'Critère de sélection', [['1', 'FOV — plus proche du centre'], ['0', 'Plus proche de la souris'], ['2', 'Confiance la plus élevée'], ['3', 'Désactivé']]) +
-    '<p class="kush-hint">Seuls les points visés à l’intérieur du cercle centré sur l’écran sont retenus. Le rayon se règle dans ESP → FOV. Les classes marquées « joueur local » dans le modèle sont exclues par le moteur.</p>' +
-    kushSelect('tiger.aimBoundary', 'Position corps dans la box', [['0', 'Haut'], ['1', 'Centre'], ['2', 'Bas']]) +
-    kushSelect('tiger.headAimBoundary', 'Position tete dans la box', [['0', 'Haut'], ['1', 'Centre'], ['2', 'Bas']])
-
-  ) +
-  // === Position dans la box ===
-  kushSection('Position dans la box' +
-    '<span class="kush-sub">Ajustement horizontal et vertical du point choisi.</span>',
-    kushToggle('tiger.xOffsetPctEnabled', 'Position horizontale en pourcentage') +
-    kushToggle('tiger.yOffsetPctEnabled', 'Position verticale en pourcentage') +
-    kushSlider('tiger.xOffset', 'Décalage horizontal', -100, 100, 1, ' px') +
-    kushSlider('tiger.yOffset', 'Décalage vertical', -100, 100, 1, ' px') +
-    '<div class="kush-axis-percent">' +
-    kushSlider('tiger.xOffsetPct', 'Position horizontale', 0, 100, 1, ' %') +
-    kushSlider('tiger.yOffsetPct', 'Position verticale', 0, 100, 1, ' %') +
-    '</div>'
-  );
+$("#tiger-controls").innerHTML=tigerStatusBar+
+ kushSection('AimBuddy · activation',
+  '<p class="kush-hint">Based on <a href="https://github.com/1337Xcode/AimBuddy" target="_blank" rel="noopener noreferrer">AimBuddy</a> · moteur C++ original. Capture et modèles NoLimit conservés.</p>'+
+  kushToggle('tiger.enabled','Activer Aim Assist')+
+  kushToggle('tiger.stickyAim','Conserver la cible (Sticky Aim)')+
+  kushSlider('tiger.stickyGrace','Attente après perte de cible',50,300,5,' ms'))+
+ kushSection('Mouvement AimBuddy',
+  kushSlider('tiger.mouseSensitivity','Intensité de l’assistance',0,2,.05,'')+
+  kushSlider('tiger.flickSpeed','Plafond de vitesse',0,100,1,' %')+
+  kushSlider('tiger.cameraGain','Gain caméra initial',.1,8,.05,' px / cran')+
+  '<p class="kush-hint">Approche exponentielle, anticipation et stabilisation AimBuddy. Le gain et le délai caméra sont estimés depuis le déplacement mesuré de la scène. La valeur initiale est utilisée tant que les mesures ne sont pas suffisamment fiables.</p>'+
+  '<select id="makcu-port" aria-label="Port MAKCU"><option value="COM3">COM3 · port par défaut</option></select>'+
+  '<div class="makcu-actions"><button id="makcu-refresh" class="secondary-button" type="button">Actualiser</button><button id="makcu-self-test" class="primary-button" type="button">Tester MAKCU · 3 mouvements</button></div>'+
+  '<p id="makcu-status" class="kush-hint" role="status">Connectez MAKCU sur COM3.</p>')+
+ kushSection('Raccourcis et sélection',
+  '<div class="kush-keybind-row"><label>Raccourci principal</label>'+keybindField('tiger.aimKeybind','Raccourci principal')+'</div>'+
+  '<div class="kush-keybind-row"><label>Raccourci secondaire</label>'+keybindField('tiger.secondAimKeybind','Raccourci secondaire')+'</div>'+
+  kushToggle('tiger.targetHead','Tête prioritaire')+
+  '<p class="kush-hint">AimBuddy associe la tête à un corps suivi. La classe tête se définit dans ESP ; sans classe connue, la position haute est estimée depuis le corps.</p>'+
+  kushSelect('tiger.detectionArea','Sélection',[['1','Centre du FOV'],['0','Curseur'],['2','Confiance'],['3','Désactivé']])+
+  kushSelect('tiger.aimBoundary','Sans priorité tête',[['0','Poitrine'],['1','Centre']]))+
+ kushSection('Tolérance AimBuddy',
+  kushSlider('tiger.aimTolerance','Tolérance minimale corps',0,50,1,' px')+
+  kushSlider('tiger.aimToleranceHead','Tolérance avec priorité tête',0,50,1,' px')+
+  '<p class="kush-hint">0 conserve le minimum natif de 2 px. La tolérance tient aussi compte de la hauteur et du mouvement de la cible. Les anciens paramètres de snapping, tremblement, offsets et réaction sont retirés.</p>');
 // Presentation columns keep related cards together without changing controls.
 const tigerCards=[...$("#tiger-controls").querySelectorAll(".kush-card")];
 const tigerColumns=document.createElement("div");tigerColumns.className="tiger-columns";
@@ -182,13 +149,6 @@ function updateLabels(){
  $$("[data-hex]").forEach(el=>el.textContent=String(get(settings,el.dataset.hex)).toUpperCase());
  $$("[data-value]").forEach(el=>{let v=get(settings,el.dataset.value);el.textContent=el.hasAttribute("data-percent")?Math.round(v*100)+" %":Number(v).toLocaleString("fr-FR",{maximumFractionDigits:2})+(el.dataset.unit||"");});
  $$('input[type="range"][data-setting]').forEach(el=>{const v=Number(get(settings,el.dataset.setting));el.style.setProperty("--progress",((v-Number(el.min))/(Number(el.max)-Number(el.min))*100)+"%");});
- for(const axis of ["x","y"]) {
-  const slider=$('[data-setting="tiger.'+axis+'OffsetPct"]');
-  slider.disabled=!connected||!settings.tiger[axis+"OffsetPctEnabled"];
- }
- $('[data-setting="tiger.tremorStrength"]').disabled=!connected||settings.tiger.detectionArea===1;
- $$('[data-setting="tiger.snapStrength"], [data-setting="tiger.snapSmoothing"], [data-setting="tiger.cameraGain"]').forEach(el=>el.disabled=!connected||settings.tiger.detectionArea!==1);
- $("#fov-stability-hint").hidden=settings.tiger.detectionArea!==1;
  $("#style-caption").textContent=settings.boxes.style==="corners"?"Coins uniquement":"Cadres complets";
  $("#style-width").textContent=settings.boxes.width+" px";
  $("#makcu-self-test").disabled=!connected||makcuTesting;
@@ -301,7 +261,7 @@ function metrics(t){
  else if(t.tigerTargetX>=0){dot.className="status-indicator tracking";$("#tiger-status-text").textContent="Cible détectée";}
  else{dot.className="status-indicator";$("#tiger-status-text").textContent="En attente d’une touche";}
  $("#tiger-phase").textContent=phases[t.tigerAimPhase]||phases[0];
- $("#tiger-shots").textContent=t.tigerShotsFired||0;
+ $("#tiger-shots").textContent="AimBuddy";
  $("#tiger-acc").textContent=makcuState.connected?"Connectée":"Déconnectée";stat("#capture-ms",number(t.captureMs,2)+" ms");stat("#frame-age",number(t.frameAgeMs,1)+" ms");
  stat("#engine-name",t.model||"Chargement…");stat("#ort-version",t.ort||"—");stat("#source-name",t.source||"—");
  stat("#inferred-count",(t.inferred??0).toLocaleString("fr-FR"));stat("#dropped-count",(t.dropped??0).toLocaleString("fr-FR"));

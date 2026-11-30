@@ -12,7 +12,8 @@ $cmake='D:/NoLimit-tools/cmake-3.31.8-windows-x86_64/bin/cmake.exe'
 if(Get-Command cmake -ErrorAction SilentlyContinue) { $cmake='cmake' }
 & $cmake "-DBINARY_DIR=$buildDirectory" "-DROOT_DIR=$destination" "-DSOURCE_DIR=$projectRoot" -P "$projectRoot/dev/cmake/PublishRoot.cmake"
 if($LASTEXITCODE) { throw 'Runtime deployment failed.' }
-Copy-Item "$projectRoot/README.md" -Destination $destination
+Copy-Item "$projectRoot/README.md","$projectRoot/LICENSE" -Destination $destination
+Copy-Item "$projectRoot/src/third_party/aimbuddy/README.md" -Destination (Join-Path $destination "AimBuddy-NOTICE.md")
 if(Test-Path "$projectRoot/models/fortnite.onnx") {
     New-Item -ItemType Directory -Force "$destination/models" | Out-Null
     Copy-Item "$projectRoot/models/*.onnx","$projectRoot/models/catalog.json","$projectRoot/models/README.md" -Destination "$destination/models"
@@ -29,7 +30,7 @@ if($Preset -like 'mingw-*') {
     if(!$compilerRoot) { $compilerRoot='D:\Other\MSYS2\mingw64' }
     Copy-Item "$compilerRoot/share/licenses/gcc-libs/*","$compilerRoot/share/licenses/winpthreads/*" -Destination $licenses -ErrorAction Stop
 }
-$archiveItems=@("$destination/NoLimit.exe","$destination/README.md","$destination/licenses","$destination/runtime")
+$archiveItems=@("$destination/LICENSE","$destination/AimBuddy-NOTICE.md","$destination/NoLimit.exe","$destination/README.md","$destination/licenses","$destination/runtime")
 if(Test-Path "$destination/models/fortnite.onnx") { $archiveItems+="$destination/models" }
 Compress-Archive -Path $archiveItems -DestinationPath "$destination.zip" -Force
 Write-Host "Portable executable: $destination/NoLimit.exe"

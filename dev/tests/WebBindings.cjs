@@ -45,7 +45,6 @@ async function stop(){
   assert.equal(await page.locator('#tiger-controls').getByText('Indisponibles',{exact:true}).count(),0);
   assert.equal(await page.locator('[data-setting="tiger.stickyAim"]').isEnabled(),true);
   assert.equal(await page.locator('[data-setting="tiger.movementPath"]').count(),0,'Unused trajectory selector must not advertise a false choice');
-  assert.equal(await page.locator('[data-setting="tiger.reactionTime"]').getAttribute('max'),'350');
   const initial=(await state()).settings.tiger;
   for(const key of ['enabled','autoFire','targetHead','trackTarget','stickyAim','predictionEnabled','adsMode','xOffsetPctEnabled','yOffsetPctEnabled'])assert.equal(initial[key],false,key);
   assert.equal(initial.detectionArea,1);assert.equal(initial.aimKeybind,'');assert.equal(initial.secondAimKeybind,'');
@@ -90,20 +89,12 @@ async function stop(){
    await page.locator('[data-setting="tiger.detectionArea"]').selectOption(value);
    await wait(s=>s.settings.tiger.detectionArea===Number(value));
   }
-  await page.locator('[data-setting="tiger.aimBoundary"]').selectOption('2');
-  await wait(s=>s.settings.tiger.aimBoundary===2);
-  await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.xOffsetPctEnabled"]')}).click();
-  await wait(s=>s.settings.tiger.xOffsetPctEnabled);
-  await page.locator('[data-setting="tiger.xOffsetPct"]').waitFor({state:'visible'});
-  assert.equal(await page.locator('[data-setting="tiger.xOffsetPct"]').isEnabled(),true);
-  await page.locator('[data-setting="tiger.xOffsetPct"]').evaluate(e=>{e.value='25';e.dispatchEvent(new Event('input',{bubbles:true}));});
-  await wait(s=>s.settings.tiger.xOffsetPct===25);
+  await page.locator('[data-setting="tiger.aimBoundary"]').selectOption('0');
+  await wait(s=>s.settings.tiger.aimBoundary===0);
   await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.stickyAim"]')}).click();
   await wait(s=>s.settings.tiger.stickyAim===true);
   await page.locator('[data-setting="tiger.stickyGrace"]').evaluate(e=>{e.value='200';e.dispatchEvent(new Event('input',{bubbles:true}));});
   await wait(s=>s.settings.tiger.stickyGrace===200);
-  await page.locator('[data-setting="tiger.reactionTime"]').evaluate(e=>{e.value='350';e.dispatchEvent(new Event('input',{bubbles:true}));});
-  await wait(s=>s.settings.tiger.reactionTime===350);
   const duplicates=await page.locator('[id]').evaluateAll(nodes=>{const ids=nodes.map(n=>n.id);return ids.filter((id,i)=>ids.indexOf(id)!==i);});
   assert.deepEqual(duplicates,[],'Each control must have a unique ID');
   await page.screenshot({path:path.join(root,'out/benchmarks/aim-desktop.png'),fullPage:true});
@@ -113,9 +104,13 @@ async function stop(){
   const saved=(await state()).settings.tiger;
   assert.equal(saved.enabled,false);assert.equal(saved.secondAimKeybind,'KeyK');
   assert.deepEqual(errors,[]);
+  await new Promise((resolve,reject)=>{
+   const check=spawn(process.execPath,[path.join(__dirname,'WebNavigation.cjs')],{cwd:root,env:{...process.env,NOLIMIT_WEB_URL:base},stdio:'inherit',windowsHide:true});
+   check.once('error',reject);check.once('exit',code=>code===0?resolve():reject(Error('Navigation failed')));
+  });
   await page.close();await stop();await start(false);
   assert.deepEqual((await state()).settings.tiger,saved);
-  await fs.writeFile(path.join(root,'out/benchmarks/bindings-integration.json'),JSON.stringify({passed:true,keyboard:true,rightMouse:true,sideMouse:true,cancel:true,clear:true,independentBindings:true,selectionModes:true,axisSlider:true,persistenceAcrossRestart:true,aimAssistEnabled:false},null,2));
-  console.log('Native bindings, mouse capture, cancel/clear, selection modes, axis sliders and restart persistence: passed.');
+  await fs.writeFile(path.join(root,'out/benchmarks/bindings-integration.json'),JSON.stringify({passed:true,keyboard:true,rightMouse:true,sideMouse:true,cancel:true,clear:true,independentBindings:true,selectionModes:true,aimBuddySettings:true,persistenceAcrossRestart:true,aimAssistEnabled:false},null,2));
+  console.log('Native bindings, mouse capture, cancel/clear, selection modes, AimBuddy settings and restart persistence: passed.');
  }finally{if(browser)await browser.close();await stop();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

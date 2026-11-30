@@ -44,6 +44,7 @@ void Metrics::set_pipeline(const DetectionBatch& batch, const Clock::time_point 
         last_sequence_=batch.sequence;last_completed_=batch.completed;
         if(batch.captured!=Clock::time_point{}){ages_[age_cursor_++%ages_.size()]=std::max(0.0,milliseconds(now-batch.captured));age_count_=std::min(age_count_+1,ages_.size());}
     }
+    snapshot_.scene_motion_ms=batch.scene_motion_ms;snapshot_.scene_quality=batch.scene_quality;
     snapshot_.capture_ms = batch.capture_ms;
     snapshot_.inference_ms = batch.inference_ms;
     snapshot_.queue_ms=batch.queue_ms;snapshot_.preprocess_ms=batch.preprocess_ms;snapshot_.run_ms=batch.run_ms;snapshot_.postprocess_ms=batch.postprocess_ms;

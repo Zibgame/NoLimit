@@ -22,6 +22,7 @@ struct OverlayState {
     std::uint64_t model_generation{};
     // Tiger Bot telemetry
     bool tiger_active{false};
+    float aim_gain_x{},aim_gain_y{},aim_delay_ms{},aim_confidence{},aim_pending_counts{};
     int tiger_target_x{-1},tiger_target_y{-1};
     int tiger_screen_x{-1},tiger_screen_y{-1};
     float tiger_target_score{0};

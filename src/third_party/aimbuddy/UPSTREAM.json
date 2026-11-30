@@ -1,0 +1,82 @@
+{
+  "repository": "https://github.com/1337Xcode/AimBuddy",
+  "commit": "9a5987ea4a6e7b0f437b4323f2172d77d234cc1e",
+  "files": [
+    {
+      "path": "core/aim_controller.cpp",
+      "git_blob": "141f27d7a375ae93d91453f87714c8e54b396d10"
+    },
+    {
+      "path": "core/aim_controller.h",
+      "git_blob": "0318ea1729866772450211cd8f2e4d8b4753d83d"
+    },
+    {
+      "path": "core/aim_point.h",
+      "git_blob": "c64373a89330e9413f823d18ace7eba455dfa5fb"
+    },
+    {
+      "path": "core/assignment.h",
+      "git_blob": "da25dbd7400c2a930dd47f5e0e7ba5cfff38ba35"
+    },
+    {
+      "path": "core/camera_motion.cpp",
+      "git_blob": "4ccd9b17217338c9920eea1d7ba61387f0e038b7"
+    },
+    {
+      "path": "core/camera_motion.h",
+      "git_blob": "af1fffb4267155f42caf2f36f2a7fe584eade931"
+    },
+    {
+      "path": "core/camera_response.h",
+      "git_blob": "2a2987167ebd5d9793152c01fe92eacd74f093ce"
+    },
+    {
+      "path": "core/ego_motion.h",
+      "git_blob": "7fa1408fd1a4df73816d472bceb0cab14200d4b8"
+    },
+    {
+      "path": "core/finger_log.h",
+      "git_blob": "c84bef6781192b6c7541292a90c3d4c64964f462"
+    },
+    {
+      "path": "core/kalman.h",
+      "git_blob": "102f0ef729e629aa8dd2ab2da63f0cc997933d1a"
+    },
+    {
+      "path": "core/measured_motion.h",
+      "git_blob": "be0726353ba534f795cab2b691ee84007314e0e8"
+    },
+    {
+      "path": "core/model_profile.h",
+      "git_blob": "746b5e96ad364e683829248f696348212f35f37d"
+    },
+    {
+      "path": "core/response_estimator.cpp",
+      "git_blob": "b493471588eb4d342e4994bc7ffc5816a7178db5"
+    },
+    {
+      "path": "core/response_estimator.h",
+      "git_blob": "f1f7b4a7ebd101fbf6d3930a81cf6b514ccd7f38"
+    },
+    {
+      "path": "core/tracker.cpp",
+      "git_blob": "d7eee01a16bf1684968ac8517c3a150ecb9456a6"
+    },
+    {
+      "path": "core/tracker.h",
+      "git_blob": "8aecd6b2d9069b1e99b563918584945ae1b27073"
+    },
+    {
+      "path": "core/global_motion.h",
+      "git_blob": "7dc9bd61b3cc1e12d54e9102637c7f8a3602baa8"
+    },
+    {
+      "path": "core/global_motion.cpp",
+      "git_blob": "d5b1ca2f6d8d331810ccc2a82c1af698015820b1"
+    }
+  ],
+  "modifications": {
+    "core/aim_controller.h": "Optional recordMotion flag, true by default, for deferred transport acknowledgment.",
+    "core/aim_controller.cpp": "Skip planned float motion recording only when the adapter explicitly defers it."
+  }
+}

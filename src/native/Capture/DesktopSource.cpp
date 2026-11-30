@@ -63,19 +63,14 @@ public:
     }
     bool read(Frame& frame) override {
         while(!stop_.stop_requested()) {
-            // Wait for the next desktop update, then drain every queued update.
-            // Each pixel frame is copied and released before the next acquire
-            // (DXGI pairs every acquire with its release), so the last copy
-            // wins and the returned image is always the freshest. Without this
-            // drain, a busy desktop is consumed oldest-first and the queue
-            // silently adds tens of ms of hidden staleness, plus one GPU
-            // readback per queued frame.
+            // Acquire returns the current coalesced desktop surface. Bound the
+            // extra acquire so continuous updates cannot starve the consumer.
             bool have_image=false;
             frame.capture_ms=0;
-            for(bool first=true;;first=false) {
+            for(int pass=0;pass<2;++pass) {
                 DXGI_OUTDUPL_FRAME_INFO info{};
                 ComPtr<IDXGIResource> resource;
-                const auto result=duplication_->AcquireNextFrame(first?50:0,&info,&resource);
+                const auto result=duplication_->AcquireNextFrame(pass==0?50:0,&info,&resource);
                 if(result==DXGI_ERROR_WAIT_TIMEOUT) break;
                 if(result==DXGI_ERROR_ACCESS_LOST) { duplicate(); break; }
                 check(result,"AcquireNextFrame");
@@ -85,7 +80,10 @@ public:
                     ++pointer_updates_skipped_;
                     continue;
                 }
-                copy_image(resource.Get(),frame);
+                LARGE_INTEGER qpc{},frequency{};QueryPerformanceCounter(&qpc);QueryPerformanceFrequency(&frequency);
+                const auto present=Clock::now()-std::chrono::duration_cast<Clock::duration>(
+                    std::chrono::duration<double>(std::max(0.0,double(qpc.QuadPart-info.LastPresentTime.QuadPart)/frequency.QuadPart)));
+                copy_image(resource.Get(),frame,present);
                 have_image=true;
             }
             if(stop_.stop_requested()) return false;
@@ -98,7 +96,7 @@ public:
         return false;
     }
 private:
-    void copy_image(IDXGIResource* resource, Frame& frame) {
+    void copy_image(IDXGIResource* resource, Frame& frame,Clock::time_point present) {
         const auto capture_started=Clock::now();
         frame.unchanged=false;
         ComPtr<ID3D11Texture2D> texture;
@@ -163,8 +161,8 @@ private:
         frame.desktop_top=top_+(side?static_cast<LONG>((height_-side)/2):0);
         // The freshest copy defines the capture instant; capture_ms accumulates
         // the copy cost of every image drained during this read.
-        frame.captured=Clock::now();
-        frame.capture_ms+=milliseconds(frame.captured-capture_started);
+        frame.capture_ms+=milliseconds(Clock::now()-capture_started);
+        frame.captured=present;
         frame.media_time=std::chrono::duration_cast<std::chrono::nanoseconds>(frame.captured-epoch_);
     }
     void duplicate() {

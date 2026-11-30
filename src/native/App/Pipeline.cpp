@@ -1,4 +1,5 @@
 #include <NoLimit/App/Pipeline.hpp>
+#include <NoLimit/App/SceneMotion.hpp>
 #include <NoLimit/Capture/IFrameSource.hpp>
 #include <NoLimit/Core/Windows.hpp>
 #include <algorithm>
@@ -67,6 +68,7 @@ void Pipeline::inference_loop(const std::stop_token stop, bool replay) {
     try {
         auto& frame=inference_frame_;
         DetectionBatch batch;
+        SceneMotion scene_motion;
         while(replay || frames_.consume(frame,stop)) {
             if(replay){frames_.try_consume(frame);replay=false;}
             if(stop.stop_requested()) break;
@@ -74,13 +76,15 @@ void Pipeline::inference_loop(const std::stop_token stop, bool replay) {
             batch.queue_ms=std::max(0.0,milliseconds(start-frame.captured)-frame.capture_ms);
             batch.count=0;batch.candidates=0;batch.best_score=0;
             detector_->detect(frame,batch);
+            const auto detected=Clock::now();
+            scene_motion.measure(frame,batch);
             if(batch.count>max_detections) throw std::runtime_error("Detector exceeded result capacity");
             batch.sequence=frame.sequence;batch.pointer_updates_skipped=frame.pointer_updates_skipped;
             batch.width=frame.width; batch.height=frame.height;
             batch.desktop=frame.desktop;batch.desktop_left=frame.desktop_left;batch.desktop_top=frame.desktop_top;
             batch.captured=frame.captured;
             batch.completed=Clock::now();
-            batch.inference_ms=milliseconds(batch.completed-start);
+            batch.inference_ms=milliseconds(detected-start);
             batch.capture_ms=frame.capture_ms;
             results_.publish(batch); inferred_.fetch_add(1);
         }

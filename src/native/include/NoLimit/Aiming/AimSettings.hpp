@@ -3,6 +3,10 @@
 namespace nolimit::aiming {
 // Plain configuration shared by the controller, application and UI adapters.
 // The historical JSON section is still named "tiger" to preserve saved settings.
+// AimBuddy consumes enabled, bindings, target_head, mouse_sensitivity, camera_gain,
+// flick_speed, detection_area, aim_boundary, fov_radius, sticky_aim/sticky_grace
+// and aim_tolerance/aim_tolerance_head. Other fields are serialized legacy data,
+// not an additional movement pipeline. See src/third_party/aimbuddy/README.md.
 struct AimSettings {
     bool enabled{false};
     bool auto_fire{false};

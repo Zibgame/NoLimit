@@ -143,3 +143,14 @@ clic système et laisse la visée désactivée.
 `.clang-format` définit le format C++ partagé. Le module Aiming sépare configuration,
 calcul pur et accès matériel ; ses paramètres ne dépendent pas des composants UI.
 Voir [architecture](dev/docs/architecture.md) pour les responsabilités et les flux.
+
+## Tracking AimBuddy et licence
+
+Based on [AimBuddy](https://github.com/1337Xcode/AimBuddy), commit
+9a5987ea4a6e7b0f437b4323f2172d77d234cc1e. Le moteur Aim est désormais son cœur
+C++ original, adapté à la sortie MAKCU ; capture et inférence NoLimit conservées.
+[Provenance, dépendances et limites](src/third_party/aimbuddy/README.md).
+
+Cette version dérivée est soumise à l’AimBuddy Community Free Use License v1.0
+([LICENSE](LICENSE)) : gratuité, attribution et même licence, sans usage commercial.
+Les bibliothèques tierces gardent leurs propres licences.

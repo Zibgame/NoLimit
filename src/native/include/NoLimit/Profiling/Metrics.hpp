@@ -4,6 +4,7 @@ namespace nolimit::profiling {
 struct Snapshot {
     double fps{}, inference_fps{}, frame_ms{}, render_cpu_ms{}, capture_ms{}, inference_ms{}, frame_age_ms{};
     double queue_ms{},preprocess_ms{},run_ms{},postprocess_ms{},latency_p50_ms{},latency_p95_ms{};
+    double scene_motion_ms{},scene_quality{};
     double cpu_percent{-1},ram_mb{-1},vram_mb{-1},vram_budget_mb{-1};
 };
 class Metrics final {

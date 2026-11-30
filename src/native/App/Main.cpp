@@ -299,6 +299,7 @@ int run() {
             POINT origin{};ClientToScreen(window.handle(),&origin);
             const float sx=shown.desktop?1.F:static_cast<float>(renderer.width())/shown.width;
             const float sy=shown.desktop?1.F:static_cast<float>(renderer.height())/shown.height;
+            aim_frame.scene_dx*=sx;aim_frame.scene_dy*=sy;
             for(std::size_t i=0;i<aim_frame.count;++i) {
                 auto& b=aim_frame.detections[i].bounds;
                 b.x=shown.desktop?b.x+shown.desktop_left-origin.x:b.x*sx;
@@ -322,6 +323,9 @@ int run() {
         metrics.set_pipeline(latest,start);view.metrics=metrics.snapshot();view.detections=latest.count;
         view.captured=pipeline?pipeline->captured():0;view.inferred=pipeline?pipeline->inferred():0;
         view.dropped=pipeline?pipeline->dropped():0;view.eof=pipeline&&pipeline->eof();
+    const auto aim_diagnostics=aiming_engine.diagnostics();
+    view.aim_gain_x=aim_diagnostics.gain_x;view.aim_gain_y=aim_diagnostics.gain_y;
+    view.aim_delay_ms=aim_diagnostics.delay_ms;view.aim_confidence=aim_diagnostics.confidence;view.aim_pending_counts=aim_diagnostics.pending_counts;
     view.tiger_active=aiming_engine.is_active();
     view.tiger_target_x=aiming_engine.target_x();
     view.tiger_target_y=aiming_engine.target_y();

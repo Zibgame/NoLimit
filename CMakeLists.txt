@@ -24,8 +24,16 @@ endif()
 add_library(nolimit_core INTERFACE)
 target_include_directories(nolimit_core INTERFACE src/native/include)
 target_link_libraries(nolimit_core INTERFACE nolimit_options)
-add_library(nolimit_aiming src/native/Aiming/AimingEngine.cpp src/native/Aiming/AimController.cpp src/native/Aiming/HumanizedMovement.cpp src/native/Aiming/Makcu.cpp)
-target_link_libraries(nolimit_aiming PUBLIC nolimit_core PRIVATE user32 gdi32 setupapi advapi32)
+add_library(aimbuddy_core STATIC
+  src/third_party/aimbuddy/core/tracker.cpp
+  src/third_party/aimbuddy/core/aim_controller.cpp
+  src/third_party/aimbuddy/core/global_motion.cpp
+  src/third_party/aimbuddy/core/camera_motion.cpp
+  src/third_party/aimbuddy/core/response_estimator.cpp)
+target_include_directories(aimbuddy_core PUBLIC src/third_party/aimbuddy/core)
+target_link_libraries(aimbuddy_core PRIVATE nolimit_options)
+add_library(nolimit_aiming src/native/Aiming/AimingEngine.cpp src/native/Aiming/AimController.cpp src/native/Aiming/Makcu.cpp)
+target_link_libraries(nolimit_aiming PUBLIC nolimit_core PRIVATE aimbuddy_core user32 gdi32 setupapi advapi32)
 if(MINGW)
   # Large atomic settings require GCC's support library. Link it statically
   # so the portable application does not gain another runtime DLL.
@@ -46,8 +54,8 @@ add_library(nolimit_renderer src/native/Renderer/Renderer.cpp src/native/Rendere
 target_link_libraries(nolimit_renderer PUBLIC nolimit_core PRIVATE d3d11 dxgi dcomp user32)
 add_library(nolimit_ui src/native/UI/Overlay.cpp src/native/UI/Controls.cpp src/native/UI/WebControl.cpp)
 target_link_libraries(nolimit_ui PUBLIC nolimit_core PRIVATE nolimit_renderer nolimit_profiling nolimit_aiming imgui::imgui httplib::httplib nlohmann_json::nlohmann_json d3dcompiler dwmapi ws2_32 bcrypt)
-add_library(nolimit_app src/native/App/Pipeline.cpp)
-target_link_libraries(nolimit_app PUBLIC nolimit_capture nolimit_inference nolimit_profiling)
+add_library(nolimit_app src/native/App/Pipeline.cpp src/native/App/SceneMotion.cpp)
+target_link_libraries(nolimit_app PUBLIC nolimit_capture nolimit_inference nolimit_profiling PRIVATE aimbuddy_core)
 add_executable(NoLimit WIN32 src/native/App/Main.cpp)
 target_link_libraries(NoLimit PRIVATE nolimit_app nolimit_renderer nolimit_ui nlohmann_json::nlohmann_json spdlog::spdlog shell32 advapi32 ole32)
 if(MINGW)
@@ -63,7 +71,7 @@ if(BUILD_TESTING)
     add_test(NAME web_script_syntax COMMAND "${NOLIMIT_NODE_EXECUTABLE}" --check "${CMAKE_SOURCE_DIR}/src/web/app.js")
     add_test(NAME web_keybind_syntax COMMAND "${NOLIMIT_NODE_EXECUTABLE}" --check "${CMAKE_SOURCE_DIR}/src/web/keybinds.js")
   endif()
-  add_executable(NoLimitTests dev/tests/Tests.cpp dev/tests/WebTests.cpp dev/tests/PerformanceTests.cpp dev/tests/BindingsTests.cpp dev/tests/HumanizationTests.cpp dev/tests/AimControllerTests.cpp)
+  add_executable(NoLimitTests dev/tests/Tests.cpp dev/tests/WebTests.cpp dev/tests/PerformanceTests.cpp dev/tests/BindingsTests.cpp dev/tests/AimControllerTests.cpp)
   target_link_libraries(NoLimitTests PRIVATE nolimit_app nolimit_renderer nlohmann_json::nlohmann_json GTest::gtest_main nolimit_ui httplib::httplib ole32)
   target_compile_definitions(NoLimitTests PRIVATE NOLIMIT_ASSETS_DIR=L"${CMAKE_SOURCE_DIR}/src/assets")
   include(GoogleTest)

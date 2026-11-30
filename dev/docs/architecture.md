@@ -61,26 +61,11 @@ L'entraînement Python reste séparé de l'application native et de ses dépenda
 
 ## Module Aim
 
-`AimSettings.hpp` définit la configuration sans dépendre de l'UI. La clé JSON
-historique `tiger` et l'alias `ui::TigerBotSettings` sont conservés pour compatibilité.
-`TargetSelection.hpp` vérifie les candidats et le point de visée dans le FOV.
-En mode FOV (detection_area=1), le calcul de déplacement part du centre de la surface
-de rendu, indépendamment du curseur Windows et de son moniteur. Les autres modes
-conservent leur référence au curseur.
-`AimController` calcule des commandes à partir de détections, de paramètres et d'un
-horodatage fourni : aucun accès matériel, clavier ou horloge système dans ce contrôleur.
-En mode FOV, `SnapMotion` conduit l'acquisition et le suivi avec une boucle de
-poursuite critique, une avance de vitesse et un verrou d'arrivée ; `FovFeedback`
-compense les commandes non encore observées avec le gain caméra en pixels par cran.
-`HumanizedMovement` reste la trajectoire des modes hors FOV. `MotionOutput` conserve
-les fractions et propose une sortie snap à queue légère. `AimingEngine` applique les
-commandes via l'adaptateur matériel. Les phases du contrôleur sont nommées ; leurs valeurs publiques restent
-compatibles avec le tableau de bord.
-
-Le thread de rendu possède l'état du contrôleur. Le serveur publie des paramètres ;
-il ne fait pas évoluer la trajectoire. Les simulations utilisent des graines fixes
-et n'envoient aucune commande à la souris. Les équations, unités et limites de
-validation sont décrites dans [humanization.md](humanization.md).
+AimSettings est le contrat de configuration. AimController adapte les détections
+horodatées vers le Tracker et le contrôleur originaux d’AimBuddy, importés dans
+src/third_party/aimbuddy/core. AimingEngine vérifie les raccourcis et transmet
+les déplacements relatifs à MAKCU. Aucune ancienne trajectoire n'est exécutée
+par-dessus AimBuddy. Voir [le moteur](humanization.md) et la licence du dépôt.
 
 ## Overlay plein écran
 
