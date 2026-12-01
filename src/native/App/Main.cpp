@@ -10,6 +10,8 @@
 #include <shellapi.h>
 #include <array>
 #include <future>
+#include <condition_variable>
+#include <NoLimit/Aiming/Makcu.hpp>
 #include <optional>
 #include <NoLimit/Core/Fingerprint.hpp>
 #include <NoLimit/Renderer/MotionTracker.hpp>
@@ -161,6 +163,23 @@ int run() {
     std::unique_ptr<app::Pipeline> pipeline;inference::YoloDetector* active_yolo=nullptr;
     DetectionBatch latest;renderer::DetectionHistory history;renderer::MotionTracker tracker;
     aiming::AimingEngine aiming_engine;
+    std::jthread makcu_connection;
+    if(!options.smoke)makcu_connection=std::jthread([&, saved=desired](std::stop_token stop) mutable {
+        std::uint64_t connection_revision=0;std::string last_error;
+        std::mutex wait_mutex;std::condition_variable_any wake;std::unique_lock wait_lock(wait_mutex);
+        while(!stop.stop_requested()) {
+            web.changed(connection_revision,saved);
+            if(!web.input_pause_requested())try {
+                auto& device=mouse::makcu_device();const auto status=device.status();
+                if(!status.connected || status.port!=saved.controls.tiger.makcu_port) {
+                    const auto connected=device.connect(saved.controls.tiger.makcu_port);
+                    spdlog::info("MAKCU connected automatically on {} ({} baud)",connected.port,connected.baud);last_error.clear();
+                }
+            } catch(const std::exception& e){if(last_error!=e.what()){last_error=e.what();spdlog::warn("MAKCU auto-connect: {}",last_error);}}
+            wake.wait_for(wait_lock,stop,std::chrono::seconds(2),[]{return false;});
+        }
+    });
+
     struct LoadedEngine {
         std::unique_ptr<inference::IDetector> detector;
         std::unique_ptr<app::Pipeline> pipeline;inference::YoloDetector* yolo{};
@@ -285,6 +304,11 @@ int run() {
                 pipeline.reset();active_yolo=nullptr;latest={};history.reset();tracker.reset();if(options.smoke)throw;
             }
         }
+        auto effective_controls=controls;
+        if(controls.tiger.secondary_fov_enabled && !web.input_pause_requested() && input::is_down(controls.tiger.second_aim_keybind)) {
+            effective_controls.fov_radius=static_cast<float>(controls.tiger.secondary_fov_radius);
+            effective_controls.tiger.fov_radius=static_cast<int>(effective_controls.fov_radius);
+        }
         const auto start=Clock::now();if(!renderer.begin_frame())continue;
         const auto& retained=history.visible(start,controls.hold_ms);
         const auto& shown=tracker.project(retained,start,controls.tracking,controls.prediction_ms,controls.stale_ms,
@@ -316,7 +340,7 @@ int run() {
             cursor.x>=0 && cursor.y>=0 && cursor.x<static_cast<LONG>(renderer.width()) && cursor.y<static_cast<LONG>(renderer.height()))) {
             const auto [reference_x,reference_y]=aiming::movement_reference(
                 controls.tiger,cursor.x,cursor.y,renderer.width(),renderer.height());
-            aiming_engine.update(aim_frame,controls.tiger,reference_x,reference_y,
+            aiming_engine.update(aim_frame,effective_controls.tiger,reference_x,reference_y,
                                  renderer.width(),renderer.height(),controls.head_class);
         } else aiming_engine.reset();
         view.candidates=latest.candidates;view.best_score=latest.best_score;view.pointer_updates_skipped=latest.pointer_updates_skipped;
@@ -356,7 +380,24 @@ int run() {
             renderer.draw_rectangles({drawn.data(),draw_count});total_boxes+=draw_count;
         }
         view.displayed=draw_count;
-        overlay.draw(view,controls);overlay.submit();metrics.record(start,milliseconds(Clock::now()-start));
+        view.inner_box_debug_bounds={};
+        if(controls.tiger.inner_box_enabled && controls.tiger.inner_box_debug && aiming_engine.is_active()) {
+            const auto& target=aiming_engine.target().detection;
+            const auto& tracked=target.bounds;
+            float best_overlap=0;
+            for(std::size_t i=0;i<aim_frame.count;++i) {
+                const auto& detection=aim_frame.detections[i];
+                if(detection.class_id!=target.class_id)continue;
+                const auto& r=detection.bounds;
+                const float w=std::min(r.x+r.width,tracked.x+tracked.width)-std::max(r.x,tracked.x);
+                const float h=std::min(r.y+r.height,tracked.y+tracked.height)-std::max(r.y,tracked.y);
+                if(w<=0 || h<=0)continue;
+                const float area=w*h;
+                const float overlap=area/(r.width*r.height+tracked.width*tracked.height-area);
+                if(overlap>best_overlap){best_overlap=overlap;view.inner_box_debug_bounds=r;}
+            }
+        }
+        overlay.draw(view,effective_controls);overlay.submit();metrics.record(start,milliseconds(Clock::now()-start));
         renderer.present();++rendered;
         if(Clock::now()-last_publish>=std::chrono::milliseconds(100)){web.publish(view);last_publish=Clock::now();}
         if(Clock::now()-last_trace>=std::chrono::seconds(2)) {

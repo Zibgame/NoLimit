@@ -22,6 +22,8 @@ class Makcu final {
         return connected_.load();
     }
     [[nodiscard]] MakcuStatus status() const;
+    // Identify/connect only; never sends movement or button commands.
+    MakcuStatus connect(std::string_view requested_port);
     // Explicit UI operation: discover/verify the device, then send three moves.
     MakcuStatus test_three_moves(std::string_view requested_port);
     bool move(int dx, int dy) noexcept;

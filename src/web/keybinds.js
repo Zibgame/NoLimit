@@ -3,16 +3,16 @@
 // input mapper; labels are presentation only.
 window.NoLimitKeybinds={
  label(value){
-  const names={MouseLeft:"Souris gauche",MouseRight:"Souris droite",MouseMiddle:"Molette",MouseBack:"Souris 4",MouseForward:"Souris 5",Right:"Souris droite",Left:"Souris gauche",LMenu:"Alt gauche",RMenu:"Alt droite",ControlLeft:"Ctrl gauche",ControlRight:"Ctrl droite",ShiftLeft:"Maj gauche",ShiftRight:"Maj droite",AltLeft:"Alt gauche",AltRight:"Alt droite",Space:"Espace",ArrowLeft:"Flèche gauche",ArrowRight:"Flèche droite",ArrowUp:"Flèche haut",ArrowDown:"Flèche bas"};
+  const names={MouseLeft:"Left mouse",MouseRight:"Right mouse",MouseMiddle:"Middle mouse",MouseBack:"Mouse 4",MouseForward:"Mouse 5",Right:"Right mouse",Left:"Left mouse",LMenu:"Left Alt",RMenu:"Right Alt",ControlLeft:"Left Ctrl",ControlRight:"Right Ctrl",ShiftLeft:"Left Shift",ShiftRight:"Right Shift",AltLeft:"Left Alt",AltRight:"Right Alt",Space:"Space",ArrowLeft:"Left arrow",ArrowRight:"Right arrow",ArrowUp:"Up arrow",ArrowDown:"Down arrow"};
   if(!value)return "";
-  return names[value]||value.replace(/^Key|^Digit/,"").replace(/^Numpad/,"Pavé num. ");
+  return names[value]||value.replace(/^Key|^Digit/,"").replace(/^Numpad/,"Numpad ");
  },
  install({root,save,available}){
   let current=null,timer=0,capturedClickTarget=null;
   const finish=value=>{
    if(!current)return;
    const button=current;current=null;clearTimeout(timer);
-   button.textContent="Définir";button.removeAttribute("aria-pressed");
+   button.textContent="Set";button.removeAttribute("aria-pressed");
    root.removeEventListener("keydown",keyboard,true);
    root.removeEventListener("pointerdown",pointer,true);
    window.removeEventListener("blur",cancel);
@@ -60,7 +60,7 @@ window.NoLimitKeybinds={
     (field && root.querySelector('.keybind-capture[data-target="'+field.dataset.setting+'"]'));
    if(!button || !available())return;
    if(current===button){cancel();return;}
-   cancel();current=button;button.textContent="Appuyez… (Échap : annuler)";button.setAttribute("aria-pressed","true");
+   cancel();current=button;button.textContent="Press a key… (Esc to cancel)";button.setAttribute("aria-pressed","true");
    root.addEventListener("keydown",keyboard,true);root.addEventListener("pointerdown",pointer,true);
    window.addEventListener("blur",cancel);timer=setTimeout(cancel,15000);
   });

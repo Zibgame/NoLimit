@@ -1,5 +1,6 @@
 #include <NoLimit/App/SceneMotion.hpp>
 #include <NoLimit/Aiming/AimController.hpp>
+#include <NoLimit/Aiming/Humanization.hpp>
 #include <gtest/gtest.h>
 #include <cmath>
 #include <deque>
@@ -10,6 +11,7 @@ namespace {
 AimSettings config() {
     AimSettings s;
     s.enabled = true;
+    s.humanization_enabled=s.bezier_enabled=s.tremor_enabled=s.motion_smoothing_enabled=s.transitions_enabled=false;
     s.aim_boundary = 1;
     s.mouse_sensitivity = 1.2F;
     s.camera_gain = 2;
@@ -237,4 +239,140 @@ TEST(AimBuddyAdapter, CustomHeightRejectsOutOfRangeValues) {
     s.head_height_pct = -1;
     out = tick(c, image(530, 500, 2, 1010), s, 1010);
     EXPECT_FALSE(out.active);
+}
+
+TEST(Humanization, EnvelopeIsBoundedMonotonicAndEndsAtConfiguredSpeed) {
+    using humanization::acquisition_speed_scale;
+    EXPECT_FLOAT_EQ(acquisition_speed_scale(0, 60), .4F);
+    EXPECT_FLOAT_EQ(acquisition_speed_scale(30, 60), .7F);
+    EXPECT_FLOAT_EQ(acquisition_speed_scale(60, 60), 1);
+    EXPECT_FLOAT_EQ(acquisition_speed_scale(100, 60), 1);
+    EXPECT_FLOAT_EQ(acquisition_speed_scale(0, 0), 1);
+    float last = 0;
+    for (int ms = 0; ms <= 120; ++ms) {
+        const auto value = acquisition_speed_scale(float(ms), 60);
+        EXPECT_GE(value, last);
+        EXPECT_LE(value, 1);
+        last = value;
+    }
+}
+TEST(AimBuddyAdapter, HumanizationZeroDurationMatchesDisabledOutput) {
+    AimController original, integrated;
+    auto s = config(), h = s;
+    h.humanization_enabled = true;
+    h.humanization_ramp_ms = 0;
+    for (int i = 0; i < 100; ++i) {
+        const double now = 1000 + i * 5;
+        const auto frame = image(560, 500, i + 1, now);
+        const auto a = tick(original, frame, s, now), b = tick(integrated, frame, h, now);
+        EXPECT_EQ(a.dx, b.dx);
+        EXPECT_EQ(a.dy, b.dy);
+        EXPECT_EQ(a.active, b.active);
+    }
+}
+
+TEST(Humanization, EffectsAreIndependentBoundedAndStopAtRest) {
+    using humanization::MotionEffects;
+    for (int mode = 0; mode < 4; ++mode) {
+        MotionEffects effects(42);
+        auto& s = effects.settings;
+        s.bezier_enabled = mode == 0;
+        s.tremor_enabled = mode == 1;
+        s.motion_smoothing_enabled = mode == 2;
+        s.transitions_enabled = mode == 3;
+        float x = 2, y = 0;
+        effects.apply(0,.004F,100,0,2,x,y);x=2;y=0;
+        effects.apply(5, .004F, 100, 0, 2, x, y);
+        EXPECT_GT(std::abs(x - 2) + std::abs(y), 1e-5F) << mode;
+        EXPECT_LE(std::hypot(x, y), 2.00001F);
+        EXPECT_GE(x, 0);
+        x = y = 0;
+        effects.apply(9, .004F, 0, 0, 2, x, y);
+        EXPECT_EQ(x, 0);
+        EXPECT_EQ(y, 0);
+    }
+}
+TEST(Humanization, TremorAmplitudeAndFrequencyChangeActualOutput) {
+    using humanization::MotionEffects;
+    MotionEffects a(42), b(42), c(42);
+    for (auto* e : {&a, &b, &c}) {
+        e->settings.bezier_enabled = e->settings.motion_smoothing_enabled = e->settings.transitions_enabled = false;
+        e->settings.tremor_enabled = true;
+    }
+    a.settings.tremor_amplitude_px = .1F;
+    b.settings.tremor_amplitude_px = .6F;
+    c.settings.tremor_amplitude_px = .6F;
+    c.settings.tremor_frequency_hz = 4;
+    for(auto* e:{&a,&b,&c}){float x=0,y=2;e->apply(0,.004F,0,100,2,x,y);}
+    float ax = 0, ay = 2, bx = 0, by = 2, cx = 0, cy = 2;
+    a.apply(13, .004F, 0, 100, 2, ax, ay);
+    b.apply(13, .004F, 0, 100, 2, bx, by);
+    c.apply(13, .004F, 0, 100, 2, cx, cy);
+    EXPECT_GT(std::abs(bx), std::abs(ax));
+    EXPECT_GT(std::abs(cx - bx) + std::abs(cy - by), 1e-5F);
+}
+TEST(Humanization, SmoothingAndTransitionsUseOneFilterAndRejectReverseTravel) {
+    using humanization::MotionEffects;
+    MotionEffects a, b;
+    a.settings.transitions_enabled = true;
+    a.settings.transition_ms = 30;
+    b.settings = a.settings;
+    b.settings.motion_smoothing_enabled = true;
+    b.settings.motion_smoothing_ms = 4;
+    float ax = 2, ay = 0, bx = 2, by = 0;
+    a.apply(0, .004F, 100, 0, 2, ax, ay);
+    b.apply(0, .004F, 100, 0, 2, bx, by);
+    EXPECT_FLOAT_EQ(ax, bx);
+    EXPECT_FLOAT_EQ(ay, by);
+    bx = -2;
+    by = 0;
+    b.apply(4, .004F, -100, 0, 2, bx, by);
+    EXPECT_LE(bx, 0);
+}
+
+TEST(AimBuddyAdapter, InnerBoxLeavesReticleFreeAndCorrectsOnlySideMargins) {
+    auto s = config();
+    s.inner_box_enabled = true;
+    s.inner_box_width_pct = 50;
+    const auto simulate = [&](float offset) {
+        AimController controller(42);
+        int dx = 0;
+        for (int i = 0; i < 12; ++i) {
+            const double now = 1000 + i * 10;
+            const auto command = tick(controller, image(500 + offset, 520, i + 1, now), s, now);
+            dx += command.dx;
+            if (s.inner_box_enabled) EXPECT_EQ(command.dy, 0);
+        }
+        EXPECT_TRUE(controller.active());
+        return dx;
+    };
+    EXPECT_EQ(simulate(5), 0);
+    EXPECT_GT(simulate(18), 0);
+    EXPECT_LT(simulate(-18), 0);
+    s.inner_box_enabled = false;
+    const int disabled=simulate(15);
+    s.inner_box_width_pct = 100;
+    EXPECT_GT(disabled, 0);
+    EXPECT_EQ(disabled, simulate(15));
+}
+
+TEST(AimBuddyAdapter, InnerBoxCrossesFractionalEdgeAtDeviceResolution) {
+    auto s = config();
+    s.inner_box_enabled = true;
+    s.inner_box_width_pct = 50;
+    s.aim_tolerance = 8; // This previously swallowed the entire subpixel margin.
+    for (const float side : {-1.F, 1.F}) {
+        AimController controller(42);
+        float offset = side * 10.75F;
+        int emitted = 0;
+        for (int i = 0; i < 160; ++i) {
+            const double now = 1000 + i * 10;
+            const auto out = tick(controller, image(500 + offset, 520, i + 1, now), s, now);
+            EXPECT_EQ(out.dy, 0);
+            emitted += out.dx;
+            offset -= out.dx * s.camera_gain;
+        }
+        EXPECT_EQ(emitted, static_cast<int>(side));
+        EXPECT_LE(std::fabs(offset), 10.F);
+    }
 }

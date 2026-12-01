@@ -149,7 +149,7 @@ bool Makcu::probe_locked(const SerialPort& port, unsigned baud) {
     close_locked();
     return false;
 }
-MakcuStatus Makcu::test_three_moves(std::string_view requested_port) {
+MakcuStatus Makcu::connect(std::string_view requested_port) {
     if (requested_port.empty())
         requested_port = "COM3";
     const auto ports = serial_ports();
@@ -189,6 +189,12 @@ MakcuStatus Makcu::test_three_moves(std::string_view requested_port) {
                 "MAKCU non detecte. Branchez son port USB de commande et choisissez son port COM "
                 "si necessaire. Verifiez qu'aucune autre application ne l'utilise.");
     }
+    return {true,port_,baud_,0};
+}
+MakcuStatus Makcu::test_three_moves(std::string_view requested_port) {
+    connect(requested_port);
+    std::unique_lock lock(mutex_,std::try_to_lock);
+    if(!lock.owns_lock() || !connected_)throw std::runtime_error("Connexion MAKCU indisponible.");
     constexpr std::array<std::string_view, 3> moves{"km.move(60,0)\r\n", "km.move(-30,40)\r\n",
                                                     "km.move(-30,-40)\r\n"};
     for (std::size_t i = 0; i < moves.size(); ++i) {

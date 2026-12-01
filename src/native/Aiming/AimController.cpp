@@ -1,4 +1,5 @@
 #include <NoLimit/Aiming/AimController.hpp>
+#include <NoLimit/Aiming/Humanization.hpp>
 #include "aim_controller.h"
 #include <algorithm>
 #include <array>
@@ -15,7 +16,15 @@ bool valid(const AimSettings& s) {
            s.camera_gain <= 8 && s.detection_area >= 0 && s.detection_area <= 2 &&
            s.fov_radius > 0 && s.flick_speed >= 0 && s.flick_speed <= 100 && s.aim_tolerance >= 0 &&
            s.aim_tolerance <= 100 && s.aim_tolerance_head >= 0 && s.aim_tolerance_head <= 100 &&
-           s.head_height_pct >= 0 && s.head_height_pct <= 100 &&
+           std::isfinite(s.bezier_curvature) && s.bezier_curvature >= 0 &&
+           s.bezier_curvature <= .2F && std::isfinite(s.tremor_amplitude_px) &&
+           s.tremor_amplitude_px >= 0 && s.tremor_amplitude_px <= 1.5F &&
+           std::isfinite(s.tremor_frequency_hz) && s.tremor_frequency_hz >= 1 &&
+           s.tremor_frequency_hz <= 20 && s.bezier_duration_ms >= 20 &&
+           s.bezier_duration_ms <= 300 && s.motion_smoothing_ms >= 0 &&
+           s.motion_smoothing_ms <= 12 && s.transition_ms >= 10 && s.transition_ms <= 120 &&
+           s.humanization_ramp_ms >= 0 && s.humanization_ramp_ms <= 120 && s.head_height_pct >= 0 &&
+           s.head_height_pct <= 100 &&
            (!s.y_offset_pct_enabled || (s.y_offset_pct >= 0 && s.y_offset_pct <= 100));
 }
 aimbuddy::AimSettings translate(const AimSettings& s) {
@@ -34,6 +43,10 @@ aimbuddy::AimSettings translate(const AimSettings& s) {
     out.anchorX = out.anchorY = 0;
     out.recordMotion = false;
     out.guardNearLanding = true;
+    out.acquisitionRampMs = static_cast<float>(s.humanization_ramp_ms);
+    out.acquisitionSpeedScale =
+        s.humanization_enabled ? humanization::acquisition_speed_scale : nullptr;
+    out.innerBoxWidthFraction = s.inner_box_enabled ? std::clamp(s.inner_box_width_pct, 10, 100) / 100.F : 1.F;
     out.bodyHeightFraction = s.y_offset_pct_enabled ? s.y_offset_pct / 100.F : -1.F;
     out.headHeightFraction = s.head_height_pct / 100.F;
     // Virtual touch coordinates only: TouchDown/Up never become mouse clicks.
@@ -41,6 +54,7 @@ aimbuddy::AimSettings translate(const AimSettings& s) {
 }
 } // namespace
 struct AimController::Impl {
+    humanization::MotionEffects effects;
     aimbuddy::CameraMotion motion;
     aimbuddy::Tracker tracker;
     std::optional<aimbuddy::AimController> control;
@@ -53,13 +67,14 @@ struct AimController::Impl {
     std::uint64_t sequence{};
     int width{}, height{}, head{-2}, phase{};
     float camera_gain{};
-    bool active{}, touching{}, has_frame{};
+    bool active{}, touching{}, has_frame{}, strafe_input_active{};
     float finger_x{}, finger_y{};
-    Impl() {
+    explicit Impl(std::uint64_t seed) : effects(seed) {
         tracker.setEgoMotion(&motion);
         control.emplace(config, &motion);
     }
     void clear() noexcept {
+        effects.reset();
         tracker.reset();
         motion.clear();
         control.emplace(config, &motion);
@@ -73,11 +88,11 @@ struct AimController::Impl {
         head = -2;
         phase = 0;
         camera_gain = 0;
-        active = touching = has_frame = false;
+        active = touching = has_frame = strafe_input_active = false;
         finger_x = finger_y = 0;
     }
 };
-AimController::AimController(std::uint64_t) : impl_(std::make_unique<Impl>()) {}
+AimController::AimController(std::uint64_t seed) : impl_(std::make_unique<Impl>(seed)) {}
 AimController::~AimController() = default;
 void AimController::reset() noexcept {
     impl_->clear();
@@ -106,7 +121,8 @@ std::pair<double, double> AimController::aim_point() const noexcept {
     return {impl_->point_x, impl_->point_y};
 }
 AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s, double mx,
-                               double my, int width, int height, int head, double now_ms) {
+                               double my, int width, int height, int head, double now_ms,
+                               int strafe_scene_direction, bool diagonal) {
     auto& p = *impl_;
     if (!s.enabled || !valid(s) || s.mouse_sensitivity == 0 || width <= 0 || height <= 0 ||
         !std::isfinite(now_ms) || now_ms < 0 || now_ms > 9e12 || !std::isfinite(mx) ||
@@ -139,6 +155,23 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
         return {};
     }
     p.config = translate(s);
+    p.effects.settings = s;
+    p.config.motionShapeContext = &p.effects;
+    if (s.humanization_enabled || s.bezier_enabled || s.tremor_enabled ||
+        s.motion_smoothing_enabled || s.transitions_enabled)
+        p.config.beginAcquisition = [](void* context) {
+            return static_cast<humanization::MotionEffects*>(context)->begin_acquisition();
+        };
+    if (s.bezier_enabled || s.tremor_enabled || s.motion_smoothing_enabled ||
+        s.transitions_enabled) {
+        p.config.motionShapeContext = &p.effects;
+        p.config.shapeMotion = [](void* context, float elapsed, float dt, float ex, float ey,
+                                  float deadzone, float* x, float* y) {
+            static_cast<humanization::MotionEffects*>(context)->apply(elapsed, dt, ex, ey, deadzone,
+                                                                      *x, *y);
+        };
+    } else
+        p.effects.reset();
     p.control->setSettings(p.config);
     p.control->setCrosshair(static_cast<float>(cx), static_cast<float>(cy));
     if (p.camera_gain != s.camera_gain) {
@@ -150,6 +183,13 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
         p.motion.setPrior(prior, true);
         p.camera_gain = s.camera_gain;
     }
+    const bool strafe_input = s.strafe_compensation && s.strafe_intensity > 0 &&
+                              strafe_scene_direction != 0;
+    if (strafe_input || p.strafe_input_active) {
+        p.motion.setStrafeInput(strafe_input ? strafe_scene_direction : 0, diagonal,
+                                strafe_input ? s.strafe_intensity : 0.F, now);
+    }
+    p.strafe_input_active = strafe_input;
     aimbuddy::ModelProfile profile;
     if (!p.has_frame || captured != p.last_capture || batch.sequence != p.sequence) {
         if (p.has_frame && captured < p.last_capture)

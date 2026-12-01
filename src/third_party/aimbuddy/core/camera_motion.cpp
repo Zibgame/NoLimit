@@ -16,6 +16,9 @@ constexpr int64_t kEstimateEveryNs = 50'000'000;
 
 /// Measurements below this quality are replaced by what the response predicts.
 constexpr float kMinMeasurementQuality = 0.35f;
+constexpr float kStrafeQuality = 0.65f;
+constexpr int64_t kStrafeMaxSampleNs = 100'000'000;
+constexpr int64_t kStrafeHorizonNs = 45'000'000;
 
 /// A first measurement this sure of itself replaces the prior at once; later ones move it in steps.
 constexpr float kJumpConfidence = 0.5f;
@@ -135,6 +138,44 @@ void CameraMotion::modelShift(int64_t fromNs, int64_t toNs, float* dx, float* dy
     current_.sceneShift(fingerX, fingerY, dx, dy);
 }
 
+void CameraMotion::setStrafeInput(int direction, bool diagonal, float intensity, int64_t nowNs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    strafeIntensity_ = std::isfinite(intensity) ? std::clamp(intensity, 0.0f, 1.0f) : 0.0f;
+    if (strafeIntensity_ == 0) direction = 0;
+    if (direction != strafeDirection_ || diagonal != strafeDiagonal_) {
+        strafeSinceNs_ = nowNs;
+        strafeRate_ = 0;
+        strafeSample_ = strafeConfirmed_ = false;
+    }
+    strafeDirection_ = direction;
+    strafeDiagonal_ = diagonal;
+}
+
+bool CameraMotion::observeStrafe(int64_t fromNs, int64_t toNs, float dx, float dy, float quality) {
+    const auto span = toNs - fromNs;
+    if (strafeDirection_ && fromNs >= strafeSinceNs_ && span > 0 &&
+        span <= kStrafeMaxSampleNs && quality >= kStrafeQuality) {
+        // Remove expected mouse motion before attributing the scene's residual to input.
+        float mouseX = 0, mouseY = 0;
+        modelShift(fromNs, toNs, &mouseX, &mouseY);
+        const float lateral = dx - mouseX;
+        const float crossAxis = std::fabs(dy - mouseY);
+        const float aligned = lateral * strafeDirection_;
+        const float minimum = std::max(1.0f, kMomentumDeadZonePxS * static_cast<float>(span) * 1e-9f);
+        if (aligned >= minimum && aligned >= (strafeDiagonal_ ? .75f : 1.0f) * crossAxis) {
+            const float rate = std::clamp(lateral / (static_cast<float>(span) * 1e-9f),
+                                          -kMaxMomentumPxS, kMaxMomentumPxS);
+            strafeConfirmed_ = strafeSample_;
+            strafeRate_ = strafeSample_ ? (strafeRate_ + rate) * .5f : rate;
+            strafeSample_ = true;
+            return strafeConfirmed_;
+        }
+    }
+    strafeSample_ = strafeConfirmed_ = false;
+    strafeRate_ = 0;
+    return false;
+}
+
 void CameraMotion::addMeasurement(int64_t fromNs, int64_t toNs, float dx, float dy, float quality) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (toNs <= fromNs || toNs <= measured_.latestNs()) {
@@ -143,6 +184,7 @@ void CameraMotion::addMeasurement(int64_t fromNs, int64_t toNs, float dx, float 
     // A slide that starts before the newest entry ends is laid after it: counted over both, it would count twice.
     fromNs = std::max(fromNs, measured_.latestNs());
     const bool usable = quality >= kMinMeasurementQuality && std::isfinite(dx) && std::isfinite(dy);
+    const bool strafe = observeStrafe(fromNs, toNs, dx, dy, usable ? quality : 0.0f);
     if (!usable) {
         // Nothing trustworthy was seen: assume the camera did what the assist's own moves say.
         float predictedX = 0.0f;
@@ -152,7 +194,7 @@ void CameraMotion::addMeasurement(int64_t fromNs, int64_t toNs, float dx, float 
         return;
     }
     measured_.add(fromNs, toNs, dx, dy);
-    if (!learn_) {
+    if (!learn_ || strafe) {
         return;
     }
     estimator_.addSample(fingers_, {fromNs, toNs, dx, dy, quality});
@@ -266,6 +308,12 @@ void CameraMotion::shiftBetween(int64_t fromNs, int64_t toNs, float* dx, float* 
         float momentumX = 0.0f;
         float momentumY = 0.0f;
         playerMomentum(seenUntilNs, aheadFromNs, toNs, &momentumX, &momentumY);
+        if (strafeConfirmed_) {
+            const auto endNs = std::min(toNs, seenUntilNs + kStrafeHorizonNs);
+            const float seconds = static_cast<float>(std::max<int64_t>(0, endNs - aheadFromNs)) * 1e-9f;
+            // Blend into the existing estimate rather than adding a second scene correction.
+            momentumX += strafeIntensity_ * (strafeRate_ * seconds - momentumX);
+        }
         aheadX += momentumX;
         aheadY += momentumY;
     }
@@ -316,6 +364,9 @@ void CameraMotion::clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     fingers_.clear();
     measured_.clear();
+    strafeDirection_ = 0;
+    strafeDiagonal_ = strafeSample_ = strafeConfirmed_ = false;
+    strafeRate_ = strafeIntensity_ = 0;
     estimator_.reset();
     lastEstimateNs_ = 0;
 }

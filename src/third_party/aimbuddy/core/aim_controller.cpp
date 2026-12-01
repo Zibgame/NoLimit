@@ -322,6 +322,7 @@ float AimController::advanceClock(int64_t nowNs) {
 void AimController::forgetTarget() {
     guardedTargetId_ = -1;
     nearAcquisition_ = false;
+    acquisitionStartedNs_ = 0;
     lockedId_.store(-1, std::memory_order_relaxed);
     lostSinceNs_ = 0;
     rivalId_ = -1;
@@ -675,8 +676,12 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     // the box. A distant acquisition keeps the original response throughout.
     if (guardedTargetId_ != current.id) {
         guardedTargetId_ = current.id;
+        acquisitionStartedNs_ = nowNs;
+        peakMovingShare_=0;
+        acquisitionDurationScale_=settings_.beginAcquisition?std::clamp(settings_.beginAcquisition(settings_.motionShapeContext),.8F,1.F):1.F;
         nearAcquisition_ = pursuit->nearShare > 0;
     }
+    peakMovingShare_=std::max(peakMovingShare_,pursuit->movingShare);
     if (!nearAcquisition_)
         pursuit->nearShare = 0;
 
@@ -685,6 +690,33 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     const float restingDeadzone = std::max(settings_.deadzoneMinPx, settings_.deadzoneBoxFraction * body->height);
     const float movingDeadzone = std::max(settings_.deadzoneMinPx, restingDeadzone * kMovingDeadzoneShare);
     pursuit->deadzone = lerp(restingDeadzone, movingDeadzone, pursuit->movingShare);
+    if (settings_.innerBoxWidthFraction < 1.0f &&
+        std::fabs(crosshairX_ - current.centerX) <= current.width * .5f &&
+        std::fabs(crosshairY_ - current.centerY) <= current.height * .5f) {
+        const float halfWidth = current.width * settings_.innerBoxWidthFraction * .5f;
+        const float left = current.centerX - halfWidth;
+        const float right = current.centerX + halfWidth;
+        const float direction = crosshairX_ < left ? 1.0f : crosshairX_ > right ? -1.0f : 0.0f;
+        pursuit->errorX = 0;
+        pursuit->currentDistance = 0;
+        if (direction != 0) {
+            // Reserve half a device count inside the edge for output quantization.
+            // Keep the entire visible inner box free, including both boundaries.
+            const float reserve = std::max(.5f, response.gainX * .5f);
+            const auto goal = [&](const TrackView& box) {
+                const float half = box.width * settings_.innerBoxWidthFraction * .5f;
+                return box.centerX - direction * (half - std::min(half, reserve));
+            };
+            const float visibleTravel = std::max(0.0f, direction * (goal(current) - crosshairX_));
+            const float predictedTravel = direction * (goal(*body) - crosshairX_);
+            pursuit->errorX = direction * std::clamp(predictedTravel, 0.0f, visibleTravel);
+            pursuit->currentDistance = visibleTravel;
+        }
+        pursuit->errorY = 0;
+        pursuit->distance = std::fabs(pursuit->errorX);
+        pursuit->deadzone = 0; // The inner box itself is this mode's dead zone.
+        pursuit->innerBoxMode = true;
+    }
     return true;
 }
 
@@ -728,7 +760,7 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
     const float confidence = std::clamp(motion_->confidence(), 0.0f, 1.0f);
     const float calibrationShare = std::clamp((confidence - .35f) / .55f, 0.0f, 1.0f);
     const float horizon = std::max(dt, response.delayS + pursuit.observationAgeS);
-    const float followShare = lerp(1.0f, calibrationShare, near) * pursuit.movingShare *
+    const float followShare = (pursuit.innerBoxMode ? 0.0f : 1.0f) * lerp(1.0f, calibrationShare, near) * pursuit.movingShare *
                               std::clamp(0.5f + settings_.strength, 0.0f, 1.0f) *
                               (1.0f - blindness);
     step.x += body.velocityX / gainX * dt * followShare;
@@ -744,6 +776,7 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
             step.y -= near * (1 - calibrationShare) * away * pursuit.errorY / gainY * yDirection;
         }
     }
+    const float followX=step.x*gainX,followY=step.y*gainY*yDirection;
     const float followingSpeed = std::hypot(step.x * gainX, step.y * gainY) / dt;
 
     // Feedback: close a fraction of the remaining error. It aims at the edge of the dead zone, not
@@ -763,9 +796,25 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
         step.y += pursuit.errorY * shrink / gainY * closing * yDirection;
     }
 
+    // Optional NoLimit screen-space shaping precedes all existing output budgets.
+    if(settings_.shapeMotion && !pursuit.innerBoxMode) {
+        float x=step.x*gainX-followX,y=step.y*gainY*yDirection-followY;
+        settings_.shapeMotion(settings_.motionShapeContext,nsToSeconds(nowNs-acquisitionStartedNs_)*1000,
+                              dt,pursuit.errorX,pursuit.errorY,pursuit.deadzone,&x,&y);
+        // Cosmetic shaping yields to confident target motion; feed-forward stays untouched.
+        const float share=nearAcquisition_?0.0f:std::clamp(1-peakMovingShare_/.25f,0.0f,1.0f);
+        x=lerp(step.x*gainX-followX,x,share);y=lerp(step.y*gainY*yDirection-followY,y,share);
+        step.x=(x+followX)/gainX;step.y=(y+followY)/gainY*yDirection;
+    }
+
     // A speed limit keeps a big error from becoming a sudden flick.
     const float speedShare = lerp(kMinSpeedShare, 1.0f, std::clamp(settings_.strength, 0.0f, 1.0f));
     float allowed = settings_.maxFingerSpeedPxS * speedShare * dt;
+    if (settings_.acquisitionSpeedScale && settings_.acquisitionRampMs > 0) {
+        const float elapsedMs = nsToSeconds(nowNs - acquisitionStartedNs_) * 1000;
+        const float scale = settings_.acquisitionSpeedScale(elapsedMs, settings_.acquisitionRampMs*acquisitionDurationScale_);
+        if (std::isfinite(scale)) allowed *= std::clamp(scale, 0.0f, 1.0f);
+    }
 
     // While the camera's response is not known well, only a little finger travel may be on its
     // way at a time. A wrong guess then costs a small overshoot instead of a swing, and the

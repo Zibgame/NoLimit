@@ -1,6 +1,8 @@
 #pragma once
+#include <NoLimit/Core/Keybind.hpp>
 #include <NoLimit/Aiming/AimController.hpp>
 #include <atomic>
+#include <NoLimit/Aiming/RecoilDynamics.hpp>
 namespace nolimit::aiming {
 class AimingEngine final {
   public:
@@ -23,6 +25,7 @@ class AimingEngine final {
     [[nodiscard]] int target_y() const noexcept {
         return static_cast<int>(controller_.aim_point().second);
     }
+    [[nodiscard]] const TargetSelection& target() const noexcept { return controller_.target(); }
     [[nodiscard]] float target_score() const noexcept {
         return controller_.target().detection.confidence;
     }
@@ -36,11 +39,13 @@ class AimingEngine final {
         return 0;
     }
     [[nodiscard]] bool is_trigger_pressed() const noexcept {
-        return false;
+        const auto s=get_settings();
+        return input::is_down(s.aim_keybind)||input::is_down(s.second_aim_keybind)||(s.recoil_enabled&&input::is_down("MouseLeft"));
     }
 
   private:
     AimController controller_;
+    RecoilDynamics recoil_;
     std::atomic<AimSettings> settings_{};
 };
 } // namespace nolimit::aiming

@@ -46,8 +46,15 @@ struct AimSettings {
 
     // --- Fine tuning ---
     // NoLimit extensions: optional custom points and delay-aware landing guard.
+    float innerBoxWidthFraction = 1.0f;
     float bodyHeightFraction = -1.0f; ///< Negative keeps upstream anatomical presets.
     float headHeightFraction = 0.5f;
+    // NoLimit optional stateless speed envelope; applied before existing safety budgets.
+    float (*acquisitionSpeedScale)(float elapsedMs, float durationMs) = nullptr;
+    float acquisitionRampMs = 0;
+    float (*beginAcquisition)(void*) = nullptr;
+    void* motionShapeContext = nullptr;
+    void (*shapeMotion)(void*,float elapsedMs,float dt,float errorX,float errorY,float deadzone,float*,float*) = nullptr;
     bool guardNearLanding = false; ///< Default preserves upstream behavior.
     bool recordMotion = true; ///< NoLimit transport adapter may acknowledge actual packets instead.
     float maxFingerSpeedPxS = 3200.0f;  ///< Ceiling on finger speed at full strength.
@@ -194,6 +201,7 @@ private:
         float nearShare = 0.0f;
         float currentDistance = 0.0f;
         float observationAgeS = 0.0f;
+        bool innerBoxMode = false;
         float deadzone = 0.0f;     ///< Errors smaller than this are left alone.
         bool onTarget() const { return distance <= deadzone; }
     };
@@ -262,6 +270,9 @@ private:
     // Snapshots of the tracker, kept as members so a step allocates nothing. Pursuit::body points into them.
     int guardedTargetId_ = -1;
     bool nearAcquisition_ = false;
+    int64_t acquisitionStartedNs_ = 0;
+    float acquisitionDurationScale_ = 1;
+    float peakMovingShare_ = 0;
     std::array<TrackView, kMaxTracks> nowViews_{};
     std::array<TrackView, kMaxTracks> capturedViews_{};
     std::array<TrackView, kMaxTracks> futureViews_{};

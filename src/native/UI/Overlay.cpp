@@ -46,6 +46,19 @@ void Overlay::draw(const OverlayState& state,const Controls& controls) {
         ImGui::GetBackgroundDrawList()->AddCircle({size.x*.5F,size.y*.5F},controls.fov_radius,
             ImGui::ColorConvertFloat4ToU32({c.r,c.g,c.b,c.a}),0,controls.fov_thickness);
     }
+    const auto& box=state.inner_box_debug_bounds;
+    if(controls.tiger.inner_box_debug && box.width>0 && box.height>0) {
+        auto* draw=ImGui::GetForegroundDrawList();
+        const float right=box.x+box.width, bottom=box.y+box.height;
+        const float margin=box.width*(1-controls.tiger.inner_box_width_pct/100.F)*.5F;
+        const float inner_left=box.x+margin, inner_right=right-margin;
+        if(margin>0) {
+            draw->AddRectFilled({box.x,box.y},{inner_left,bottom},IM_COL32(255,154,50,80));
+            draw->AddRectFilled({inner_right,box.y},{right,bottom},IM_COL32(255,154,50,80));
+        }
+        draw->AddRect({box.x,box.y},{right,bottom},IM_COL32(50,238,120,255),0.0f,3.0f,0);
+        draw->AddRect({inner_left,box.y},{inner_right,bottom},IM_COL32(66,155,255,255));
+    }
     if(controls.show_fps) {
         char text[32]{};std::snprintf(text,sizeof(text),"%.1f",state.metrics.fps);
         auto* hud=ImGui::GetForegroundDrawList();

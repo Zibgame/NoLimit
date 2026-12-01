@@ -406,3 +406,17 @@ TEST(Displays, CompositedPixelsAlignWithCaptureOnLandscapeAndPortrait) {
         EXPECT_TRUE(matched) << display.label;
     }
 }
+
+#ifdef NOLIMIT_TEST_KOVAAKS
+TEST(SuppliedModel, KovaaksSegmentationExposesOnlyTargetClass) {
+    ComApartment apartment;
+    inference::YoloOptions options;options.use_gpu=false;
+    inference::YoloDetector detector(std::filesystem::path(NOLIMIT_TEST_KOVAAKS),options);
+    const auto info=detector.info();
+    EXPECT_EQ(info.classes,1);EXPECT_EQ(info.input_width,640);EXPECT_EQ(info.input_height,640);
+    ASSERT_EQ(info.output_shape.size(),3U);EXPECT_EQ(info.output_shape[1],37);
+    Frame frame;frame.width=frame.height=640;frame.bgra.resize(640*640*4,114);
+    DetectionBatch batch;detector.detect(frame,batch);detector.detect(frame,batch);
+    for(std::size_t i=0;i<batch.count;++i)EXPECT_EQ(batch.detections[i].class_id,0);
+}
+#endif

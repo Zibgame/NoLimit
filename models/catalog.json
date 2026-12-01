@@ -1,65 +1,44 @@
 ﻿{
-    "models":  [
-                   {
-                       "id":  "fortnite",
-                       "name":  "Fortnite",
-                       "version":  "Fourni par lâ€™utilisateur",
-                       "path":  "models/fortnite.onnx",
-                       "format":  1,
-                       "headClass":  -1,
-                       "description":  "YOLOv5 Â· 640 Ã— 640 Â· 2 classes sans noms. SÃ©mantique des classes Ã  confirmer.",
-                       "experimental":  false
-                   },
-                   {
-                       "id":  "robrun-v1",
-                       "name":  "Robrun",
-                       "version":  "0.4 Â· Joueur local (expÃ©rimental)",
-                       "path":  "models/robrun.onnx",
-                       "format":  0,
-                       "headClass":  1,
-                       "description":  "YOLOv8n Â· 960 Ã— 960 Â· corps 0, tÃªte 1, joueur local 2 ignorÃ©. Joueur local reconnu sur 12/17 images rÃ©servÃ©es ; exclusion imparfaite. Installation manuelle demandÃ©e aprÃ¨s tests natifs rÃ©ussis.",
-                       "experimental":  true,
-                       "sha256":  "022d2fb5c93d8fdcbeecae18bae5db7d8dfd8ee73056718f78d1dd97d5bfb54f"
-                   },
-                   {
-                       "version":  "v2 best",
-                       "headClass":  1,
-                       "experimental":  true,
-                       "id":  "robrun-v2-best",
-                       "format":  0,
-                       "name":  "Robrun v2 Best",
-                       "description":  "YOLOv8n 960x960 v2 best - entraine sur votre video",
-                       "path":  "models/robrun-v2-best.onnx"
-                   },
-                   {
-                       "version":  "v2 baseline",
-                       "headClass":  1,
-                       "experimental":  true,
-                       "id":  "robrun-v2-baseline",
-                       "format":  0,
-                       "name":  "Robrun v2 Baseline",
-                       "description":  "YOLOv8n 960x960 v2 baseline",
-                       "path":  "models/robrun-v2-baseline.onnx"
-                   },
-                   {
-                       "version":  "v3 best",
-                       "headClass":  1,
-                       "experimental":  true,
-                       "id":  "robrun-v3-best",
-                       "format":  0,
-                       "name":  "Robrun v3 Best",
-                       "description":  "YOLOv8n 960x960 v3 best",
-                       "path":  "models/robrun-v3-best.onnx"
-                   },
-                   {
-                       "version":  "v3 baseline",
-                       "headClass":  1,
-                       "experimental":  true,
-                       "id":  "robrun-v3-baseline",
-                       "format":  0,
-                       "name":  "Robrun v3 Baseline",
-                       "description":  "YOLOv8n 960x960 v3 baseline",
-                       "path":  "models/robrun-v3-baseline.onnx"
-                   }
-               ]
+    "models": [
+        {
+            "id": "fortnite",
+            "name": "Fortnite",
+            "version": "Fourni par l'utilisateur",
+            "path": "models/fortnite.onnx",
+            "format": 1,
+            "headClass": -1,
+            "description": "YOLOv5 - 640x640 - 2 classes",
+            "experimental": false
+        },
+        {
+            "id": "robrun-v3-best",
+            "name": "Robrun v3 Best",
+            "version": "v3 best",
+            "path": "models/robrun-v3-best.onnx",
+            "format": 0,
+            "headClass": 1,
+            "description": "YOLOv8n 960x960 v3 best",
+            "experimental": true
+        },
+        {
+            "id": "kovaaks",
+            "name": "KovaaK's",
+            "version": "YOLO11n-seg",
+            "path": "models/Kovaaks.onnx",
+            "format": 0,
+            "headClass": -1,
+            "description": "YOLO11n-seg 640x640 - 1 classe Target",
+            "experimental": true
+        },
+        {
+            "id": "roblox-orca",
+            "name": "Roblox ORCA",
+            "version": "YOLO26s",
+            "path": "models/orca.onnx",
+            "format": 0,
+            "headClass": -1,
+            "description": "YOLO26s - 640x640 - 1 classe Character",
+            "experimental": true
+        }
+    ]
 }

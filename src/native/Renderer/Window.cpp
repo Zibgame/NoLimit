@@ -1,4 +1,5 @@
 #include <NoLimit/Renderer/Window.hpp>
+#include <NoLimit/Core/Keybind.hpp>
 namespace nolimit::renderer {
 namespace {
 constexpr wchar_t class_name[] = L"NoLimit.NativeWindow";
@@ -25,6 +26,9 @@ Window::Window(const int width, const int height, const WindowMode mode) {
         if (!hwnd_) throw std::runtime_error("CreateWindowExW failed");
         if (!GetWindowRect(hwnd_, &windowed_bounds_)) throw std::runtime_error("GetWindowRect failed");
         set_mode(mode);
+        RAWINPUTDEVICE mouse{0x01,0x02,RIDEV_INPUTSINK|RIDEV_DEVNOTIFY,hwnd_};
+        // Keep legacy input enabled. If registration fails, polling remains available.
+        RegisterRawInputDevices(&mouse,1,sizeof(mouse));
     } catch (...) {
         disable_hotkeys();
         if (hwnd_) DestroyWindow(hwnd_);
@@ -126,6 +130,12 @@ LRESULT CALLBACK Window::procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         self = static_cast<Window*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
     }
+    if(msg==WM_INPUT){RAWINPUT raw{};UINT bytes=sizeof(raw);
+        if(GetRawInputData(reinterpret_cast<HRAWINPUT>(lp),RID_INPUT,&raw,&bytes,sizeof(RAWINPUTHEADER))!=UINT(-1) && raw.header.dwType==RIM_TYPEMOUSE)
+            input::mouse_edges(raw.data.mouse.usButtonFlags);
+        return DefWindowProcW(hwnd,msg,wp,lp);
+    }
+    if(msg==WM_INPUT_DEVICE_CHANGE || msg==WM_DESTROY){input::raw_down.fill(false);input::raw_time.fill(0);}
     // Exceptions must never escape the Win32 callback.
     try {
         if (self && self->overlay() && msg == WM_WINDOWPOSCHANGING) {

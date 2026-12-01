@@ -42,8 +42,21 @@ namespace nolimit::input {
     for(const auto& [name,code]:keys)if(key==name)return code;
     return 0;
 }
+// Raw mouse edges complement asynchronous polling, especially for background overlays.
+// This state is read and written only by the window/render thread.
+inline std::array<bool,256> raw_down{};
+inline std::array<ULONGLONG,256> raw_time{};
+inline void mouse_edges(USHORT flags) noexcept {
+    constexpr int codes[]{VK_LBUTTON,VK_RBUTTON,VK_MBUTTON,VK_XBUTTON1,VK_XBUTTON2};
+    const auto now=GetTickCount64();
+    for(int i=0;i<5;++i){const USHORT down=static_cast<USHORT>(1U<<(i*2)),up=static_cast<USHORT>(down<<1);
+        if(flags&(down|up)){raw_down[codes[i]]=(flags&up)==0;raw_time[codes[i]]=now;}}
+}
 [[nodiscard]] inline bool is_down(std::string_view key) noexcept {
-    const int code=virtual_key(key);return code && (GetAsyncKeyState(code)&0x8000)!=0;
+    const int code=virtual_key(key);
+    if(!code)return false;
+    if(raw_time[code] && GetTickCount64()-raw_time[code]<1000)return raw_down[code];
+    return (GetAsyncKeyState(code)&0x8000)!=0;
 }
 [[nodiscard]] inline bool binding_active(std::string_view primary,std::string_view secondary,
                                        bool primary_down,bool secondary_down) noexcept {

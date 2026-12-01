@@ -4,11 +4,27 @@ namespace nolimit::aiming {
 // Plain configuration shared by the controller, application and UI adapters.
 // The historical JSON section is still named "tiger" to preserve saved settings.
 // AimBuddy consumes enabled, bindings, target_head, mouse_sensitivity, camera_gain,
-// flick_speed, detection_area, aim_boundary, fov_radius, sticky_aim/sticky_grace
+// flick_speed, humanization_enabled/humanization_ramp_ms, detection_area, aim_boundary,
+// fov_radius, sticky_aim/sticky_grace
 // and aim_tolerance/aim_tolerance_head. Other fields are serialized legacy data,
 // not an additional movement pipeline. See src/third_party/aimbuddy/README.md.
 struct AimSettings {
     bool enabled{false};
+    bool inner_box_enabled{false};
+    int inner_box_width_pct{100};
+    bool inner_box_debug{false};
+    bool strafe_compensation{false};
+    float strafe_intensity{0.5F};
+    bool humanization_enabled{true};
+    int humanization_ramp_ms{60}; // optional acquisition speed envelope, never a reaction delay
+    bool bezier_enabled{true}, tremor_enabled{false}, motion_smoothing_enabled{true}, transitions_enabled{true};
+    float bezier_curvature{0.04F}, tremor_amplitude_px{0.15F}, tremor_frequency_hz{9.F};
+    int bezier_duration_ms{120}, motion_smoothing_ms{2}, transition_ms{30};
+    bool recoil_enabled{false};
+    float recoil_vertical_speed{30.F}, recoil_horizontal_speed{0.F} /* legacy saved value, no fixed lateral drift */, recoil_humanization{.15F};
+    int recoil_left_limit{2}, recoil_right_limit{2};
+    float recoil_lateral_hz{2.F};
+    int recoil_smoothing_ms{8}, recoil_acceleration_ms{100}, recoil_delay_ms{0};
     bool auto_fire{false};
     bool target_head{false};
     bool track_target{false};     // legacy serialized field; not an active control
@@ -39,10 +55,13 @@ struct AimSettings {
     int head_height_pct{50};       // 0=top, 100=bottom of a measured head box
     int head_aim_boundary{0};      // 0=top, 1=center, 2=bottom — position inside head box
 
+    char makcu_port[16]{"COM3"};
     char aim_keybind[32]{};
-    char second_aim_keybind[32]{};
+    char second_aim_keybind[32]{"MouseRight"};
     int detection_area{1}; // 0=mouse, 1=FOV center, 2=confidence, 3=disabled
     int aim_boundary{0};   // 0=top, 1=center, 2=bottom
+    bool secondary_fov_enabled{false};
+    int secondary_fov_radius{280};
     int fov_radius{180};   // copied from the overlay's FOV radius, pixels
 
     bool x_offset_pct_enabled{false};

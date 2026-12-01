@@ -8,6 +8,7 @@ License: AimBuddy Community Free Use License v1.0; see LICENSE.
 The 16 initial files plus global_motion.h/.cpp are based on the pinned sources.
 The downstream extensions are documented in UPSTREAM.json:
 - optional deferred motion recording (recordMotion, default true);
+- optional stateless acquisition speed envelope (null by default), supplied by NoLimit;
 - optional body/head reference fractions (anatomical defaults preserved);
 - optional near-acquisition displacement budget based on observation age,
   camera delay and calibration confidence (guardNearLanding, default false).

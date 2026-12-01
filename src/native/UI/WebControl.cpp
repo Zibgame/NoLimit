@@ -13,6 +13,7 @@
 #include <mutex>
 #include <sstream>
 #include <thread>
+#include <algorithm>
 
 namespace nolimit::ui {
 namespace {
@@ -63,7 +64,11 @@ BoxAppearance parse_style(const Json& j) {
     s.filled=j.at("filled").get<bool>();s.fill_opacity=number(j,"fillOpacity",0,.5F);return s;
 }
 Json tiger_json(const aiming::AimSettings& t) {
-    return {{"enabled",t.enabled},{"autoFire",t.auto_fire},{"targetHead",t.target_head},
+    return {{"enabled",t.enabled},{"makcuPort",t.makcu_port},{"recoilEnabled",t.recoil_enabled},{"recoilVerticalSpeed",t.recoil_vertical_speed},{"recoilHorizontalSpeed",t.recoil_horizontal_speed},{"recoilLeftLimit",t.recoil_left_limit},{"recoilRightLimit",t.recoil_right_limit},{"recoilLateralHz",t.recoil_lateral_hz},
+        {"recoilHumanization",t.recoil_humanization},{"recoilSmoothingMs",t.recoil_smoothing_ms},{"recoilAccelerationMs",t.recoil_acceleration_ms},{"recoilDelayMs",t.recoil_delay_ms},{"bezierEnabled",t.bezier_enabled},{"bezierCurvature",t.bezier_curvature},{"bezierDurationMs",t.bezier_duration_ms},
+        {"tremorEnabled",t.tremor_enabled},{"tremorAmplitudePx",t.tremor_amplitude_px},{"tremorFrequencyHz",t.tremor_frequency_hz},
+        {"motionSmoothingEnabled",t.motion_smoothing_enabled},{"motionSmoothingMs",t.motion_smoothing_ms},
+        {"transitionsEnabled",t.transitions_enabled},{"transitionMs",t.transition_ms},{"humanizationEnabled",t.humanization_enabled},{"humanizationRampMs",t.humanization_ramp_ms},{"autoFire",t.auto_fire},{"targetHead",t.target_head},
         {"trackTarget",t.track_target},{"aimFov",t.aim_fov_degrees},
         {"reactionTime",t.reaction_time_ms},{"skillLevel",t.skill_level},
         {"predictionTicks",t.prediction_ticks},{"predictionEnabled",t.prediction_enabled},
@@ -74,10 +79,12 @@ Json tiger_json(const aiming::AimSettings& t) {
         {"mouseMethod",t.mouse_method},{"movementPath",t.movement_path},
         {"mouseSensitivity",t.mouse_sensitivity},{"mouseJitter",t.mouse_jitter},
         {"tremorStrength",t.tremor_strength},{"flickSpeed",t.flick_speed},{"snapStrength",t.snap_strength},{"snapSmoothing",t.snap_smoothing},{"cameraGain",t.camera_gain},
+        {"strafeCompensation",t.strafe_compensation},{"strafeIntensity",t.strafe_intensity},
+        {"innerBoxEnabled",t.inner_box_enabled},{"innerBoxWidthPct",t.inner_box_width_pct},{"innerBoxDebug",t.inner_box_debug},
         {"aimTolerance",t.aim_tolerance},{"aimToleranceHead",t.aim_tolerance_head},
         {"headAimBoundary",t.head_aim_boundary},{"headHeightPct",t.head_height_pct},
         {"aimKeybind",t.aim_keybind},{"secondAimKeybind",t.second_aim_keybind},
-        {"detectionArea",t.detection_area},{"aimBoundary",t.aim_boundary},{"fovRadius",t.fov_radius},
+        {"detectionArea",t.detection_area},{"aimBoundary",t.aim_boundary},{"fovRadius",t.fov_radius},{"secondaryFovEnabled",t.secondary_fov_enabled},{"secondaryFovRadius",t.secondary_fov_radius},
         {"xOffsetPctEnabled",t.x_offset_pct_enabled},{"yOffsetPctEnabled",t.y_offset_pct_enabled},
         {"xOffset",t.x_offset},{"yOffset",t.y_offset},
         {"xOffsetPct",t.x_offset_pct},{"yOffsetPct",t.y_offset_pct}};
@@ -85,9 +92,26 @@ Json tiger_json(const aiming::AimSettings& t) {
 aiming::AimSettings parse_tiger(const Json& j) {
     aiming::AimSettings t;
     t.enabled=j.at("enabled").get<bool>();
+    const auto port=j.at("makcuPort").get<std::string>();
+    if(port.size()<4 || port.size()>=sizeof(t.makcu_port) || !port.starts_with("COM") || !std::all_of(port.begin()+3,port.end(),[](char c){return c>='0'&&c<='9';}))throw std::invalid_argument("Port MAKCU invalide");
+    std::memcpy(t.makcu_port,port.c_str(),port.size()+1);
+
+    t.recoil_enabled=j.at("recoilEnabled").get<bool>();
+    t.recoil_vertical_speed=number(j,"recoilVerticalSpeed",0,500);t.recoil_horizontal_speed=number(j,"recoilHorizontalSpeed",-100,100);
+    t.recoil_left_limit=integer(j,"recoilLeftLimit",0,100);t.recoil_right_limit=integer(j,"recoilRightLimit",0,100);t.recoil_lateral_hz=number(j,"recoilLateralHz",.2F,12);
+    t.recoil_humanization=number(j,"recoilHumanization",0,5);t.recoil_smoothing_ms=integer(j,"recoilSmoothingMs",0,50);
+    t.recoil_acceleration_ms=integer(j,"recoilAccelerationMs",0,500);t.recoil_delay_ms=integer(j,"recoilDelayMs",0,1000);
     t.auto_fire=j.at("autoFire").get<bool>();
     t.target_head=j.at("targetHead").get<bool>();
     t.track_target=j.at("trackTarget").get<bool>();
+    t.bezier_enabled=j.at("bezierEnabled").get<bool>();t.bezier_curvature=number(j,"bezierCurvature",0,.2F);t.bezier_duration_ms=integer(j,"bezierDurationMs",20,300);
+    t.tremor_enabled=j.at("tremorEnabled").get<bool>();t.tremor_amplitude_px=number(j,"tremorAmplitudePx",0,1.5F);t.tremor_frequency_hz=number(j,"tremorFrequencyHz",1,20);
+    t.motion_smoothing_enabled=j.at("motionSmoothingEnabled").get<bool>();t.motion_smoothing_ms=integer(j,"motionSmoothingMs",0,12);
+    t.transitions_enabled=j.at("transitionsEnabled").get<bool>();t.transition_ms=integer(j,"transitionMs",10,120);
+    t.strafe_compensation=j.at("strafeCompensation").get<bool>();
+    t.strafe_intensity=number(j,"strafeIntensity",0,1);
+    t.humanization_enabled=j.at("humanizationEnabled").get<bool>();
+    t.humanization_ramp_ms=integer(j,"humanizationRampMs",0,120);
     t.aim_fov_degrees=number(j,"aimFov",1,180);
     t.reaction_time_ms=number(j,"reactionTime",0,500);
     t.skill_level=number(j,"skillLevel",0,1);
@@ -109,6 +133,9 @@ aiming::AimSettings parse_tiger(const Json& j) {
     t.tremor_strength=integer(j,"tremorStrength",0,100);
     t.flick_speed=integer(j,"flickSpeed",0,100);t.snap_strength=integer(j,"snapStrength",0,100);t.snap_smoothing=integer(j,"snapSmoothing",0,100);t.camera_gain=number(j,"cameraGain",.1F,8);
     t.aim_tolerance=integer(j,"aimTolerance",0,100);
+    t.inner_box_enabled=j.at("innerBoxEnabled").get<bool>();
+    t.inner_box_width_pct=integer(j,"innerBoxWidthPct",10,100);
+    t.inner_box_debug=j.at("innerBoxDebug").get<bool>();
     t.aim_tolerance_head=integer(j,"aimToleranceHead",0,100);
     t.head_aim_boundary=integer(j,"headAimBoundary",0,2);
     t.head_height_pct=integer(j,"headHeightPct",0,100);
@@ -122,6 +149,7 @@ aiming::AimSettings parse_tiger(const Json& j) {
     t.detection_area=integer(j,"detectionArea",0,3);
     t.aim_boundary=integer(j,"aimBoundary",0,2);
     t.fov_radius=integer(j,"fovRadius",10,2000);
+    t.secondary_fov_enabled=j.at("secondaryFovEnabled").get<bool>();t.secondary_fov_radius=integer(j,"secondaryFovRadius",10,2000);
     t.x_offset_pct_enabled=j.value("xOffsetPctEnabled",false);
     t.y_offset_pct_enabled=j.value("yOffsetPctEnabled",false);
     t.x_offset=integer(j,"xOffset",-100,100);
@@ -203,6 +231,9 @@ struct WebControl::Impl {
                 if(baseline["capture"].value("monitor",0)>=static_cast<int>(monitors.size()))
                     baseline["capture"]["monitor"]=0;
                 settings=parse_settings(baseline,monitors.size());
+                // Before the switch, a saved width below 100% enabled the feature.
+                if(j.contains("tiger") && !j["tiger"].contains("innerBoxEnabled"))
+                    settings.controls.tiger.inner_box_enabled=settings.controls.tiger.inner_box_width_pct<100;
                 settings.controls.tiger.fov_radius = settings.controls.fov_radius;
             } catch(const std::exception& e) {warning=std::string("Reglages ignores : ")+e.what();}
         }
@@ -305,7 +336,9 @@ struct WebControl::Impl {
                         throw std::runtime_error("Pause du moteur non confirmee. Aucun mouvement de test envoye.");
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 }
-                const auto result=mouse::makcu_device().test_three_moves(input.value("port",std::string{"COM3"}));
+                const auto requested=input.value("port",std::string{"COM3"});
+                update({{"tiger",{{"makcuPort",requested}}}});
+                const auto result=mouse::makcu_device().test_three_moves(requested);
                 respond(response,{{"ok",true},{"connected",result.connected},{"port",result.port},
                     {"baud",result.baud},{"movements",result.movements},{"message","Trois commandes de deplacement envoyees au MAKCU."}});
             }catch(const std::exception& e){respond(response,{{"error",e.what()}},503);}

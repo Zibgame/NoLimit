@@ -36,8 +36,8 @@ struct YoloDetector::Impl {
         }
         environment.DisableTelemetryEvents();
         session=Ort::Session(environment,model.c_str(),session_options);
-        if(session.GetInputCount()!=1 || session.GetOutputCount()!=1)
-            throw std::runtime_error("Expected one YOLO image input and one detection output");
+        if(session.GetInputCount()!=1 || session.GetOutputCount()<1 || session.GetOutputCount()>2)
+            throw std::runtime_error("Expected one YOLO image input and detection output (optional segmentation prototypes)");
         Ort::AllocatorWithDefaultOptions allocator;
         const auto input_type=session.GetInputTypeInfo(0);
         const auto input_info=input_type.GetTensorTypeAndShapeInfo();
@@ -60,25 +60,41 @@ struct YoloDetector::Impl {
            output_shape.size()!=3 || output_shape[0]!=1 || output_info.GetElementCount()>20'000'000)
             throw std::runtime_error("Unsupported YOLO detection output");
         options.format=resolve_yolo_format(output_shape,options.format);
+        decode_shape=output_shape;
+        if(session.GetOutputCount()==2) {
+            // Ultralytics segment: [1,4+classes+masks,N] plus [1,masks,H,W].
+            // Fetch only boxes; mask coefficients must never become class scores.
+            const auto task=session.GetModelMetadata().LookupCustomMetadataMapAllocated("task",allocator);
+            const auto prototype_type=session.GetOutputTypeInfo(1);
+            const auto prototype_info=prototype_type.GetTensorTypeAndShapeInfo();
+            const auto prototype_shape=prototype_info.GetShape();
+            if(!task || std::string_view(task.get())!="segment" || options.format!=YoloFormat::v8 ||
+               prototype_info.GetElementType()!=ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+               prototype_shape.size()!=4 || prototype_shape[0]!=1 || prototype_shape[1]<=0 ||
+               prototype_shape[2]<=0 || prototype_shape[3]<=0 ||
+               prototype_shape[1]>=output_shape[1]-4)
+                throw std::runtime_error("Unsupported YOLO segmentation output layout");
+            decode_shape[1]-=prototype_shape[1];
+        }
+        decode_elements=static_cast<std::size_t>(decode_shape[1]*decode_shape[2]);
         const auto ignored=session.GetModelMetadata().LookupCustomMetadataMapAllocated("nolimit.ignore_class",allocator);
         if(ignored) {
             const std::string_view value(ignored.get());
             int id=-1;
             const auto parsed=std::from_chars(value.data(),value.data()+value.size(),id);
-            const auto channels=output_shape[options.format==YoloFormat::v8?1:2];
+            const auto channels=decode_shape[options.format==YoloFormat::v8?1:2];
             const auto classes=channels-(options.format==YoloFormat::v5?5:4);
             if(parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size() || id<0 ||
                options.format==YoloFormat::xyxy || id>=classes)
                 throw std::runtime_error("Invalid nolimit.ignore_class model metadata");
             options.ignored_class=id;
         }
-        output_elements=output_info.GetElementCount();
         output_tensor=std::move(warmed[0]); // reused for subsequent Run calls
         // Validate layout before the live pipeline starts.
         Frame sample;sample.width=static_cast<std::uint32_t>(input_shape[3]);
         sample.height=static_cast<std::uint32_t>(input_shape[2]);
         DetectionBatch batch;
-        decoder.decode({output_tensor.GetTensorData<float>(),output_info.GetElementCount()},output_shape,options,
+        decoder.decode({output_tensor.GetTensorData<float>(),decode_elements},decode_shape,options,
             letterbox(static_cast<int>(sample.width),static_cast<int>(sample.height),
                       static_cast<int>(sample.width),static_cast<int>(sample.height)),sample.width,sample.height,batch);
     }
@@ -103,8 +119,8 @@ struct YoloDetector::Impl {
         session.Run(run_options,inputs,&input_tensor,1,outputs,&output_tensor,1);
         const auto inferred=Clock::now();
         auto current=options;current.confidence=confidence.load();current.iou=iou.load();current.class_filter=class_filter.load();
-        decoder.decode({output_tensor.GetTensorData<float>(),output_elements},
-                       output_shape,current,transform,source->width,source->height,result);
+        decoder.decode({output_tensor.GetTensorData<float>(),decode_elements},
+                       decode_shape,current,transform,source->width,source->height,result);
         for(std::size_t i=0;i<result.count;++i){result.detections[i].bounds.x+=left;result.detections[i].bounds.y+=top;}
         result.preprocess_ms=milliseconds(prepared-started);result.run_ms=milliseconds(inferred-prepared);
         result.postprocess_ms=milliseconds(Clock::now()-inferred);
@@ -119,19 +135,19 @@ struct YoloDetector::Impl {
     Ort::Env environment{ORT_LOGGING_LEVEL_WARNING,"NoLimit.YOLO"};
     Ort::SessionOptions session_options;
     Ort::RunOptions run_options;
-    std::size_t output_elements{};
+    std::size_t decode_elements{};
     Ort::Session session{nullptr};
     Ort::MemoryInfo memory{Ort::MemoryInfo::CreateCpu(OrtArenaAllocator,OrtMemTypeDefault)};
     std::vector<float> input;
     std::array<std::int64_t,4> input_shape{};
-    std::vector<std::int64_t> output_shape;
+    std::vector<std::int64_t> output_shape,decode_shape;
     std::string input_name,output_name;
     Ort::Value input_tensor{nullptr},output_tensor{nullptr};
 };
 YoloDetector::YoloDetector(const std::filesystem::path& path,YoloOptions options) : impl_(std::make_unique<Impl>(path,options)) {}
 YoloDetector::~YoloDetector()=default;
 ModelInfo YoloDetector::info() const {
-    const auto& p=*impl_;const auto channels=p.output_shape[p.options.format==YoloFormat::v8?1:2];
+    const auto& p=*impl_;const auto channels=p.decode_shape[p.options.format==YoloFormat::v8?1:2];
     return {static_cast<int>(p.input_shape[3]),static_cast<int>(p.input_shape[2]),
         p.options.format==YoloFormat::xyxy?0:static_cast<int>(channels)-(p.options.format==YoloFormat::v5?5:4),p.options.format,p.output_shape};
 }

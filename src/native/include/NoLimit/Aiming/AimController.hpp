@@ -18,7 +18,7 @@ struct TargetSelection {
     bool found{};
     int track_id{-1};
 };
-// NoLimit boundary adapter. All association/control algorithms are AimBuddy's.
+// NoLimit boundary adapter: AimBuddy tracking/control with an optional acquisition envelope.
 class AimController final {
   public:
     explicit AimController(std::uint64_t compatibility_seed = 0);
@@ -27,7 +27,7 @@ class AimController final {
     AimController& operator=(const AimController&) = delete;
     [[nodiscard]] AimCommand step(const DetectionBatch&, const AimSettings&, double mouse_x,
                                   double mouse_y, int width, int height, int head_class,
-                                  double now_ms);
+                                  double now_ms, int strafe_scene_direction = 0, bool diagonal = false);
     void reset() noexcept;
     void record_applied(int dx, int dy, double sent_ms);
     [[nodiscard]] AimDiagnostics diagnostics() const;

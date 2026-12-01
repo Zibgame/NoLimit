@@ -57,6 +57,9 @@ public:
      */
     void addMeasurement(int64_t fromNs, int64_t toNs, float dx, float dy, float quality);
 
+    // Expected direction of horizontal background slide, +1 right / -1 left.
+    void setStrafeInput(int direction, bool diagonal, float intensity, int64_t nowNs);
+
     /// Finger travel in pixels that has been moved but whose effect no captured frame shows yet.
     void unseenFinger(float* dx, float* dy) const;
 
@@ -94,6 +97,7 @@ private:
     /// How far the player's own turning carries the scene between two instants after the newest frame, going by how it was sliding just before.
     void playerMomentum(int64_t seenUntilNs, int64_t fromNs, int64_t toNs, float* dx, float* dy) const;
     void adopt(const ResponseEstimator::Estimate& estimate);
+    bool observeStrafe(int64_t fromNs, int64_t toNs, float dx, float dy, float quality);
 
     mutable std::mutex mutex_;
     FingerLog fingers_;
@@ -106,6 +110,10 @@ private:
     bool hasLearned_ = false;
     float confidence_ = 0.0f;
     int64_t lastEstimateNs_ = 0;
+    int64_t strafeSinceNs_ = 0;
+    int strafeDirection_ = 0;
+    bool strafeDiagonal_ = false, strafeSample_ = false, strafeConfirmed_ = false;
+    float strafeIntensity_ = 0, strafeRate_ = 0;
 };
 
 }  // namespace aimbuddy

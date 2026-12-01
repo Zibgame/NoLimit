@@ -1,0 +1,107 @@
+// === New Tiger Controls (5 categories) ===
+
+const tigerStatusBar = '<div class="tiger-status-bar"><div class="tiger-status-item"><span class="stat-label">Statut</span><span class="status-row"><span class="status-indicator" id="tiger-status-dot"></span><span id="tiger-status-text">Inactif</span></span></div><div class="tiger-status-item"><span class="stat-label">Phase</span><span id="tiger-phase">—</span></div><div class="tiger-status-item"><span class="stat-label">Clics demandés</span><span id="tiger-shots">0</span></div><div class="tiger-status-item"><span class="stat-label">Sortie MAKCU</span><span id="tiger-acc">—</span></div></div>';
+
+$("#tiger-controls").innerHTML = tigerStatusBar +
+
+  // === 1. Activation ===
+  kushSection('Activation' +
+    '<span class="kush-sub">Activation du module, raccourcis et options de suivi.</span>',
+    kushToggle('tiger.enabled', 'Activer Aim Assist') +
+    '<div class="kush-keybind-row"><label>Raccourci principal</label>'+keybindField('tiger.aimKeybind', 'Raccourci principal')+'</div>' +
+    '<div class="kush-keybind-row"><label>Raccourci secondaire</label>'+keybindField('tiger.secondAimKeybind', 'Raccourci secondaire')+'</div>' +
+    '<p class="kush-hint">Un seul raccourci maintenu suffit. Cliquez sur le champ puis appuyez sur une touche ou un bouton. Échap annule.</p>' +
+    kushToggle('tiger.stickyAim', 'Sticky Aim') +
+    kushSlider('tiger.stickyThreshold', 'Rayon d\'association', 0, 100, 1, ' px') +
+    '<p class="kush-hint">Privilégie une détection proche de la précédente plutôt que la plus proche du centre. Un rayon de 0 désactive l\'association.</p>' +
+    kushToggle('tiger.autoFire', 'Tir automatique') +
+    '<p class="kush-hint">Clic maintenu automatiquement tant que le réticule est sur la cible. Se désengage au relâchement du raccourci ou au changement de cible.</p>' +
+    kushSelect('tiger.detectionArea', 'Zone d\'activation', [['1', 'FOV — cercle centré'], ['3', 'Désactivé']]) +
+    '<p class="kush-hint">Mode FOV : seules les cibles dans le cercle de visée sont retenues. Le rayon se règle dans ESP → FOV.</p>'
+  ) +
+
+  // === 2. Vitesse et réactivité ===
+  kushSection('Vitesse et réactivité' +
+    '<span class="kush-sub">Contrôle de la convergence et de la fluidité du mouvement.</span>',
+    kushSlider('tiger.snapStrength', 'Vitesse d\'acquisition', 0, 100, 1, ' %') +
+    '<p class="kush-hint">Rapidité de rattrapage d\'une cible. 100 = convergence quasi-immédiate ; 0 = aucun rattrapage. Modifie directement le temps de réponse du contrôleur.</p>' +
+    kushSlider('tiger.flickSpeed', 'Vitesse maximale', 0, 100, 1, ' %') +
+    '<p class="kush-hint">Limite supérieure de la vitesse du viseur (px/s). 0 = très lent, 100 = très rapide. Plafonne le déplacement sans le désactiver.</p>' +
+    kushSlider('tiger.snapSmoothing', 'Fluidité', 0, 100, 1, ' %') +
+    '<p class="kush-hint">Lissage du mouvement sans supprimer le rattrapage. 0 = brut (instantané), 100 = très adouci (~9 ms de délai). N\'affecte pas la vitesse nominale.</p>' +
+    kushSlider('tiger.reactionTime', 'Délai de réaction', 0, 250, 10, ' ms') +
+    '<p class="kush-hint">Temps minimal avant la première correction sur une nouvelle cible. 0 = réaction instantanée.</p>' +
+    kushSlider('tiger.skillLevel', 'Profil de compétence', 0, 1, .05, '') +
+    '<p class="kush-hint">0 = novice (trajectoires plus lentes, corrections espacées) ; 1 = expert (déplacements plus rapides, réactivité maximale).</p>'
+  ) +
+
+  // === 3. Tolérance et stabilité ===
+  kushSection('Tolérance et stabilité' +
+    '<span class="kush-sub">Filtrage des fluctuations de détection et conservation temporaire.</span>',
+    kushSlider('tiger.aimTolerance', 'Tolérance bruit (corps)', 0, 50, 1, ' px') +
+    '<p class="kush-hint">Filtre 1€ adaptatif : lisse les micro-fluctuations d\'une box immobile sans ajouter de retard sur une cible rapide. 0 = aucune filtration ; 20 = filtre modéré.</p>' +
+    kushSlider('tiger.aimToleranceHead', 'Tolérance bruit (tête)', 0, 50, 1, ' px') +
+    '<p class="kush-hint">Tolérance séparée pour les petites boxes de tête. Une valeur trop élevée peut ralentir le suivi d\'une tête mobile.</p>' +
+    kushSlider('tiger.stickyGrace', 'Conservation cible perdue', 0, 300, 5, ' ms') +
+    '<p class="kush-hint">Durée pendant laquelle une cible momentanément non détectée reste suivie sans correction. 0 = perte immédiate.</p>' +
+    kushSlider('tiger.predictionTicks', 'Prédiction de latence', 0, 5, 1, '') +
+    '<p class="kush-hint">Avance spéculative pour compenser le délai de capture. 0 = pas d\'avance ; 1-2 ticks utiles si la CV est stable. Unités : 1/60 seconde.</p>'
+  ) +
+
+  // === 4. Compensation et suivi ===
+  kushSection('Compensation et suivi' +
+    '<span class="kush-sub">Intensité des mécanismes de compensation de mouvement.</span>',
+    kushSlider('tiger.cameraGain', 'Gain caméra', 0.5, 4, 0.05, ' px/cran') +
+    '<p class="kush-hint">Pixels écran déplacés par cran de souris dans le jeu. L\'auto-calibration corrige une erreur initiale en 1-2 acquisitions.</p>' +
+    kushSlider('tiger.skillLevel', 'Compensation de vitesse', 0, 1, .05, '') +
+    '<p class="kush-hint">Intensité du suivi de cible mobile (velocity matching). 0 = pas de compensation, le viseur reste derrière ; 1 = suivi complet.</p>'
+  ) +
+
+  // === 5. Zone de visée ===
+  kushSection('Zone de visée' +
+    '<span class="kush-sub">Sélection de la zone corporelle et ajustement du point de visée.</span>',
+    kushToggle('tiger.targetHead', 'Cibler la tête de préférence') +
+    '<p class="kush-hint">Tête prioritaire lorsqu\'elle est détectée. Sans tête : la box corps est utilisée. Le réticule peut bouger librement dans la zone.</p>' +
+    kushSelect('tiger.headAimBoundary', 'Position dans la tête', [['0', 'Haut'], ['1', 'Centre'], ['2', 'Bas']]) +
+    kushSelect('tiger.aimBoundary', 'Position dans le corps', [['0', 'Haut'], ['1', 'Centre'], ['2', 'Bas']]) +
+    '<p class="kush-hint">Point de visée à l\'intérieur de la box, en fraction de sa hauteur. Haut = 10 %, Centre = 50 %, Bas = 90 %.</p>' +
+    '<div class="tiger-future"><details><summary>Ajustements fins <span>± px</span></summary>' +
+    kushSlider('tiger.xOffset', 'Décalage horizontal', -50, 50, 1, ' px') +
+    kushSlider('tiger.yOffset', 'Décalage vertical', -50, 50, 1, ' px') +
+    '<p class="kush-hint">Décalage absolu en pixels par rapport à la position fractionnaire ci-dessus. Le pourcentage est prioritaire s\'il est activé.</p>' +
+    kushToggle('tiger.xOffsetPctEnabled', 'Position horizontale en %') +
+    kushToggle('tiger.yOffsetPctEnabled', 'Position verticale en %') +
+    kushSlider('tiger.xOffsetPct', 'Position horizontale (%)', 0, 100, 1, ' %') +
+    kushSlider('tiger.yOffsetPct', 'Position verticale (%)', 0, 100, 1, ' %') +
+    '</details></div>'
+  ) +
+
+  // === Defaults ===
+  '<button id="tiger-defaults" class="kush-action-btn">Réinitialiser les paramètres Aim</button>';
+
+const tigerCards=[...$("#tiger-controls").querySelectorAll(".kush-card")];
+const tigerColumns=document.createElement("div");tigerColumns.className="tiger-columns";
+const tigerLeft=document.createElement("div"),tigerRight=document.createElement("div");
+tigerLeft.className=tigerRight.className="tiger-column";
+tigerCards.forEach((el,idx)=>el.classList.add(["tiger-activation","tiger-speed","tiger-tolerance","tiger-compensation","tiger-zone"][idx]));
+tigerLeft.append(tigerCards[0],tigerCards[1],tigerCards[2]);
+tigerRight.append(tigerCards[3],tigerCards[4]);
+tigerColumns.append(tigerLeft,tigerRight);$("#tiger-controls").append(tigerColumns);
+
+$("#tiger-defaults").addEventListener("click",()=>{
+  const defs={
+    enabled:true, stickyAim:true, stickyThreshold:20, stickyGrace:150,
+    autoFire:false,
+    snapStrength:85, flickSpeed:70, snapSmoothing:30, reactionTime:50,
+    aimTolerance:20, aimToleranceHead:10, predictionTicks:0,
+    cameraGain:2, skillLevel:.7,
+    targetHead:false, headAimBoundary:1, aimBoundary:1,
+    xOffset:0, yOffset:0, xOffsetPct:50, yOffsetPct:50,
+    xOffsetPctEnabled:false, yOffsetPctEnabled:false
+  };
+  const patch={};for(const[k,v]of Object.entries(defs))patch["tiger."+k]=v;
+  queue(patch);renderControls();
+});
+
+$$('[data-setting="tiger.snapStrength"], [data-setting="tiger.snapSmoothing"], [data-setting="tiger.cameraGain"], [data-setting="tiger.flickSpeed"], [data-setting="tiger.aimTolerance"], [data-setting="tiger.aimToleranceHead"], [data-setting="tiger.stickyThreshold"], [data-setting="tiger.stickyGrace"], [data-setting="tiger.reactionTime"], [data-setting="tiger.skillLevel"], [data-setting="tiger.predictionTicks"]').forEach(el=>el.disabled=!connected||settings.tiger.detectionArea!==1);
+$$('[data-setting="tiger.snapStrength"], [data-setting="tiger.snapSmoothing"], [data-setting="tiger.cameraGain"]').forEach(el=>el.disabled=!connected||settings.tiger.detectionArea!==1);

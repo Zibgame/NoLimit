@@ -47,7 +47,7 @@ async function stop(){
   assert.equal(await page.locator('[data-setting="tiger.movementPath"]').count(),0,'Unused trajectory selector must not advertise a false choice');
   const initial=(await state()).settings.tiger;
   for(const key of ['enabled','autoFire','targetHead','trackTarget','stickyAim','predictionEnabled','adsMode','xOffsetPctEnabled','yOffsetPctEnabled'])assert.equal(initial[key],false,key);
-  assert.equal(initial.detectionArea,1);assert.equal(initial.aimKeybind,'');assert.equal(initial.secondAimKeybind,'');
+  assert.equal(initial.detectionArea,1);assert.equal(initial.aimKeybind,'');assert.equal(initial.secondAimKeybind,'MouseRight');
   // Advertise enabled Aim only to the browser; the isolated native engine
   // remains disabled and the hardware endpoint is mocked (no mouse movement).
   await page.route('**/api/state',async route=>{const response=await route.fetch();const body=await response.json();body.settings.tiger.enabled=true;await route.fulfill({json:body});});
@@ -110,6 +110,27 @@ async function stop(){
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Aim must fit a narrow viewport');
   await page.screenshot({path:path.join(root,'out/benchmarks/aim-mobile.png'),fullPage:true});
+  await page.locator('[data-aim-subtab="humanization"]').click();
+  for(const key of ['humanizationEnabled','bezierEnabled','motionSmoothingEnabled','transitionsEnabled'])assert.equal((await state()).settings.tiger[key],true,key);
+  assert.equal((await state()).settings.tiger.tremorEnabled,false);
+  await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.humanizationEnabled"]')}).click();
+  await wait(s=>!s.settings.tiger.humanizationEnabled);
+  await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.humanizationEnabled"]')}).click();
+  await wait(s=>s.settings.tiger.humanizationEnabled);
+  await page.locator('[data-setting="tiger.humanizationRampMs"]').evaluate(e=>{e.value='80';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await wait(s=>s.settings.tiger.humanizationRampMs===80);
+  for(const key of ['bezierEnabled','tremorEnabled','motionSmoothingEnabled','transitionsEnabled']){
+   if((await state()).settings.tiger[key]){
+    await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.'+key+'"]')}).click();
+    await wait(s=>!s.settings.tiger[key]);
+   }
+   await page.locator('label.switch').filter({has:page.locator('[data-setting="tiger.'+key+'"]')}).click();
+   await wait(s=>s.settings.tiger[key]);
+  }
+  await page.locator('[data-setting="tiger.tremorAmplitudePx"]').evaluate(e=>{e.value='.6';e.dispatchEvent(new Event('input',{bubbles:true}));});
+  await wait(s=>Math.abs(s.settings.tiger.tremorAmplitudePx-.6)<1e-5);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.locator('[data-aim-subtab="general"]').click();
   const saved=(await state()).settings.tiger;
   assert.equal(saved.enabled,false);assert.equal(saved.secondAimKeybind,'KeyK');
   assert.deepEqual(errors,[]);

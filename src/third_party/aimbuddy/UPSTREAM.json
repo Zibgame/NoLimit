@@ -76,8 +76,10 @@
     }
   ],
   "modifications": {
-    "core/aim_controller.h": "Optional recordMotion flag (default true), custom point fractions and near-acquisition landing guard (default off); preallocated capture-time snapshots.",
-    "core/aim_controller.cpp": "Deferred recording of acknowledged packets; optional observation-age and calibration-confidence based budget for near acquisitions, including feed-forward; distant acquisition preserves upstream response.",
-    "core/aim_point.h": "Optional body/head vertical fractions; defaults preserve upstream anatomical positions."
+    "core/aim_controller.h": "Optional recordMotion flag (default true), custom point fractions and near-acquisition landing guard (default off); preallocated capture-time snapshots. Optional stateless acquisition speed-envelope callback (null by default). Optional screen-space feedback-shaping callback and context, null by default. Optional acquisition-profile callback with duration scale. Optional inner-box width fraction, with legacy behavior at 100%.",
+    "core/aim_controller.cpp": "Deferred recording of acknowledged packets; optional observation-age and calibration-confidence based budget for near acquisitions, including feed-forward; distant acquisition preserves upstream response. Optional acquisition envelope limits the existing speed ceiling before pending-motion budgets; resets on target ID changes. Feedback-only shaping before output budgets; original feed-forward is preserved and shaping yields to confident target motion. Initialize the optional random profile on target changes; bounded duration scaling for acquisition, no periodic noise added to the tracker. Suppress decorative feedback shaping for initially near acquisitions and latch yielding to recognized target motion to preserve fine tracking. Optional horizontal inner zone suppresses correction within the zone and uses edge-only feedback in its side margins.",
+    "core/aim_point.h": "Optional body/head vertical fractions; defaults preserve upstream anatomical positions.",
+    "core/camera_motion.h": "Optional strafe input and residual-scene confirmation state.",
+    "core/camera_motion.cpp": "Confirm lateral background motion after removing modeled mouse motion, blend a bounded forecast into existing momentum, and exclude confirmed strafe from camera calibration."
   }
 }
