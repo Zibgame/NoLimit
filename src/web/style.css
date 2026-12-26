@@ -275,3 +275,17 @@ input[type=range]::-webkit-slider-thumb{border-color:var(--cyan);border-radius:5
 .speed-lab .tracking-groups{padding:16px}
 .speed-lab .tracking-groups>div{min-width:0}
 .speed-lab .kush-hint{margin:7px 4px;line-height:1.5}
+@font-face{font-family:Inter;src:url(/inter-latin.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Instrument;src:url(/instrument-serif-italic-latin.woff2) format("woff2");font-style:italic;font-display:swap}
+body,button,select,input{font-family:Inter,system-ui,sans-serif}
+#preview-fov-reference{display:none}
+.page-heading{position:relative;isolation:isolate;overflow:hidden;padding:24px 28px;border-radius:16px;background:linear-gradient(112deg,#111318 30%,#2047fd 74%,#71b9ff);color:#f3f1eb}
+.page-heading canvas,.page-heading:before{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-2}
+.page-heading:before{content:"";z-index:-1;background:linear-gradient(95deg,#0b1021 3%,#09122aeb 27%,transparent 73%),linear-gradient(#fff2 1px,transparent 1px),linear-gradient(90deg,#fff2 1px,transparent 1px);background-size:auto,54px 54px,54px 54px}
+.page-heading #page-title{font:700 clamp(32px,3vw,49px)/1.08 Inter,system-ui,sans-serif;letter-spacing:-.055em;color:#f3f1eb}
+.page-heading .eyebrow{font:italic 22px/1.1 Instrument,Georgia,serif;letter-spacing:0;text-transform:lowercase;color:#a8d7ff;margin-bottom:6px}
+.page-heading #page-description{color:#e0eaff}
+.page-heading #connection{background:#08142ee8;border-color:#accfff66}
+.sidebar .nav-item.active,.preview-tabs button.active{background:linear-gradient(110deg,#2047fd,#1644b8);color:white;border-color:#719fff}
+.sidebar .nav-item.active :is(small,svg){color:#e0efff}
+@media(max-width:720px){.page-heading{padding:18px}.page-heading:before{background:#09122a99}}

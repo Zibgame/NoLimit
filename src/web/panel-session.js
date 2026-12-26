@@ -5,7 +5,7 @@ window.startNoLimitPanel = function (activate) {
  const replace = url.searchParams.get("panel") === "replace";
  if(replace) {
   url.searchParams.delete("panel");
-  history.replaceState(history.state,"",url);
+  window.history.replaceState(window.history.state,"",url);
  }
  if(!navigator.locks || window.top!==window) {
   activate();

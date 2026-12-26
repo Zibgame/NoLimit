@@ -527,7 +527,7 @@ function preview(ms){
  const compare=allowAds&&adsButton.getAttribute("aria-pressed")==="true";
  fc.style.display=previewLayer!=="boxes"&&(f.enabled||compare||previewLayer==="fov")?"":"none";
  const reference=$("#preview-fov-reference");
- reference.style.display=compare?"":"none";
+ reference.style.display=compare?"inline":"none";
  reference.setAttribute("r",Math.min(f.radius,2000)/2000*150);
  $("#preview-context").textContent=compare?"Default "+f.radius+" px / ADS "+settings.tiger.secondaryFovRadius+" px":
   previewLayer==="fov"?"Default FOV · "+f.radius+" px":previewLayer==="boxes"?"Box styling":"Standalone simulation";
