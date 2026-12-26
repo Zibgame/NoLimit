@@ -162,6 +162,14 @@ TEST(Window, OverlayCoversMonitorAndRestoresWindowBounds) {
     EXPECT_NE(style & WS_EX_LAYERED,0);
     EXPECT_NE(style & WS_EX_TRANSPARENT,0);
     EXPECT_NE(style & WS_EX_NOACTIVATE,0);
+    window.set_always_on_top(false);
+    ASSERT_TRUE(window.pump());
+    style=GetWindowLongPtrW(window.handle(),GWL_EXSTYLE);
+    EXPECT_EQ(style & WS_EX_TOPMOST,0);
+    window.set_always_on_top(true);
+    ASSERT_TRUE(window.pump());
+    style=GetWindowLongPtrW(window.handle(),GWL_EXSTYLE);
+    EXPECT_NE(style & WS_EX_TOPMOST,0);
     window.set_click_through(false);
     EXPECT_FALSE(window.click_through());
     ASSERT_TRUE(window.pump());
@@ -372,6 +380,19 @@ TEST(SuppliedModel, CpuAndGpuAgreeOnTheSameCapturedFrame) {
 }
 #endif
 
+TEST(Displays, LiveCaptureWaitForUnavailableOutputCanBeCancelled) {
+    ComApartment apartment;
+    std::stop_source stop;
+    auto source=capture::make_desktop_source(nullptr,stop.get_token(),capture::DesktopUpdates::with_heartbeat);
+    std::jthread cancel([&] {
+        std::this_thread::sleep_for(150ms);
+        stop.request_stop();
+    });
+    Frame frame;
+    EXPECT_FALSE(source->read(frame));
+    EXPECT_TRUE(stop.stop_requested());
+}
+
 TEST(Displays, CompositedPixelsAlignWithCaptureOnLandscapeAndPortrait) {
     ComApartment apartment;
     const auto displays=renderer::enumerate_displays();
@@ -387,6 +408,8 @@ TEST(Displays, CompositedPixelsAlignWithCaptureOnLandscapeAndPortrait) {
             wake.wait_for(lock,token,3s,[]{return false;});if(!token.stop_requested())stop.request_stop();
         });
         bool matched=false;
+        std::array<unsigned,3> red_rgb{},green_rgb{};
+        bool masked=false;
         for(int attempt=0;attempt<20 && !stop.stop_requested();++attempt) {
             ASSERT_TRUE(renderer.begin_frame());
             const std::array<nolimit::Rectangle,2> probes{{
@@ -399,11 +422,15 @@ TEST(Displays, CompositedPixelsAlignWithCaptureOnLandscapeAndPortrait) {
             ASSERT_EQ(frame.height,static_cast<UINT>(display.bounds.bottom-display.bounds.top));
             const auto red=(40U*frame.width+40U)*4;
             const auto green=(static_cast<std::size_t>(frame.height-60)*frame.width+frame.width-60)*4;
-            matched=frame.bgra[red+2]>220 && frame.bgra[red]<40 && frame.bgra[red+1]<40 &&
-                frame.bgra[green+1]>220 && frame.bgra[green]<40 && frame.bgra[green+2]<40;
+            red_rgb={frame.bgra[red+2],frame.bgra[red+1],frame.bgra[red]};
+            green_rgb={frame.bgra[green+2],frame.bgra[green+1],frame.bgra[green]};
+            masked=frame.protected_content_masked;
+            matched=red_rgb[0]>220 && red_rgb[1]<40 && red_rgb[2]<40 &&
+                green_rgb[1]>220 && green_rgb[0]<40 && green_rgb[2]<40;
             if(matched)break;
         }
-        EXPECT_TRUE(matched) << display.label;
+        EXPECT_TRUE(matched) << display.label << " red RGB=" << ::testing::PrintToString(red_rgb)
+            << " green RGB=" << ::testing::PrintToString(green_rgb) << " DXGI masked=" << masked;
     }
 }
 

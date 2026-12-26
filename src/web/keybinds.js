@@ -5,6 +5,7 @@ window.NoLimitKeybinds={
  label(value){
   const names={MouseLeft:"Left mouse",MouseRight:"Right mouse",MouseMiddle:"Middle mouse",MouseBack:"Mouse 4",MouseForward:"Mouse 5",Right:"Right mouse",Left:"Left mouse",LMenu:"Left Alt",RMenu:"Right Alt",ControlLeft:"Left Ctrl",ControlRight:"Right Ctrl",ShiftLeft:"Left Shift",ShiftRight:"Right Shift",AltLeft:"Left Alt",AltRight:"Right Alt",Space:"Space",ArrowLeft:"Left arrow",ArrowRight:"Right arrow",ArrowUp:"Up arrow",ArrowDown:"Down arrow"};
   if(!value)return "";
+  if(value.includes("|"))return value.split("|").map(key=>this.label(key)).join(" / ");
   return names[value]||value.replace(/^Key|^Digit/,"").replace(/^Numpad/,"Numpad ");
  },
  install({root,save,available}){
@@ -12,11 +13,12 @@ window.NoLimitKeybinds={
   const finish=value=>{
    if(!current)return;
    const button=current;current=null;clearTimeout(timer);
-   button.textContent="Set";button.removeAttribute("aria-pressed");
+   const append=button.classList.contains("keybind-add");
+   button.textContent=append?"Add":"Set";button.removeAttribute("aria-pressed");
    root.removeEventListener("keydown",keyboard,true);
    root.removeEventListener("pointerdown",pointer,true);
    window.removeEventListener("blur",cancel);
-   if(value!==undefined)save(button.dataset.target,value);
+   if(value!==undefined)save(button.dataset.target,value,append);
   };
   const cancel=()=>finish();
   const keyboard=event=>{
@@ -30,7 +32,7 @@ window.NoLimitKeybinds={
   };
   const pointer=event=>{
    if(event.target.closest(".keybind-mouse-choice")){cancel();return;}
-   if(event.target.closest(".keybind-capture,.keybind-clear,.keybind-display"))return;
+   if(event.target.closest(".keybind-capture,.keybind-add,.keybind-clear,.keybind-display"))return;
    if(event.target.closest("[data-tab]")){cancel();return;}
    event.preventDefault();event.stopImmediatePropagation();
    const key=["MouseLeft","MouseMiddle","MouseRight","MouseBack","MouseForward"][event.button];
@@ -56,7 +58,7 @@ window.NoLimitKeybinds={
    const clear=event.target.closest(".keybind-clear");
    if(clear && available()){cancel();save(clear.dataset.target,"");return;}
    const field=event.target.closest(".keybind-display");
-   const button=event.target.closest(".keybind-capture")||
+   const button=event.target.closest(".keybind-capture,.keybind-add")||
     (field && root.querySelector('.keybind-capture[data-target="'+field.dataset.setting+'"]'));
    if(!button || !available())return;
    if(current===button){cancel();return;}

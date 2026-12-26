@@ -68,6 +68,8 @@ void Overlay::draw(const OverlayState& state,const Controls& controls) {
     }
     if(!state.status.empty())
         ImGui::GetForegroundDrawList()->AddText(ImVec2(6,34),IM_COL32(255,100,100,255),"Erreur - F8 : interface web");
+    if(!state.capture_warning.empty())
+        ImGui::GetForegroundDrawList()->AddText(ImVec2(6,58),IM_COL32(255,196,0,255),state.capture_warning.c_str());
 }
 void Overlay::submit() {ImGui::Render();ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());}
 }

@@ -14,7 +14,9 @@ struct AimSettings {
     int inner_box_width_pct{100};
     bool inner_box_debug{false};
     bool strafe_compensation{false};
+    bool strafe_inverted{false};
     float strafe_intensity{0.5F};
+    bool finish_brief_acquisition{false};
     bool humanization_enabled{true};
     int humanization_ramp_ms{60}; // optional acquisition speed envelope, never a reaction delay
     bool bezier_enabled{true}, tremor_enabled{false}, motion_smoothing_enabled{true}, transitions_enabled{true};
@@ -26,6 +28,15 @@ struct AimSettings {
     float recoil_lateral_hz{2.F};
     int recoil_smoothing_ms{8}, recoil_acceleration_ms{100}, recoil_delay_ms{0};
     bool auto_fire{false};
+    bool click_management_enabled{false};
+    int click_button{}, click_delay_ms{}, click_delay_variation_ms{};
+    int click_target{}; // Any/body/head.
+    bool click_tap_on_entry{false};
+    bool click_aim_assist{false};
+    bool click_center_only{false};
+    int click_center_percent{50};
+    bool auto_body_in_fov{false};
+    int aim_class_filter{-1}; // -1 all, -2 CT, -3 T, otherwise a model class.
     bool target_head{false};
     bool track_target{false};     // legacy serialized field; not an active control
     float aim_fov_degrees{30.0F}; // legacy; fov_radius is the active pixel limit
@@ -41,6 +52,9 @@ struct AimSettings {
     float hitbox_padding{0.0F};
 
     bool sticky_aim{false};
+    bool precise_lock{false};
+    bool prefer_reticle_target{true};
+    bool fast_handoff{true};
     int sticky_threshold{20}; // association radius in pixels
     int sticky_grace{150};    // retain a missed detection for at most this many ms
 
@@ -50,14 +64,19 @@ struct AimSettings {
     int mouse_jitter{0};           // position-noise amplitude, pixels
     int tremor_strength{50};       // 0–100 percent
     int flick_speed{70};           // duration and speed-limit control, 0–100
+    int speed_ceiling{3200};
+    int response_pct{100};
+    int travel_pct{100};
+    int pacing_pct{100};
+    int ramp_exponent{100};
     int aim_tolerance{0};          // dead zone for body targets, pixels
     int aim_tolerance_head{0};     // dead zone for head targets, pixels
     int head_height_pct{50};       // 0=top, 100=bottom of a measured head box
     int head_aim_boundary{0};      // 0=top, 1=center, 2=bottom — position inside head box
 
-    char makcu_port[16]{"COM3"};
-    char aim_keybind[32]{};
-    char second_aim_keybind[32]{"MouseRight"};
+    char makcu_port[16]{"Auto"};
+    char aim_keybind[96]{};
+    char second_aim_keybind[96]{"MouseRight"};
     int detection_area{1}; // 0=mouse, 1=FOV center, 2=confidence, 3=disabled
     int aim_boundary{0};   // 0=top, 1=center, 2=bottom
     bool secondary_fov_enabled{false};

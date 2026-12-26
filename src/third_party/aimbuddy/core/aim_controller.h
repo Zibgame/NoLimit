@@ -52,10 +52,19 @@ struct AimSettings {
     // NoLimit optional stateless speed envelope; applied before existing safety budgets.
     float (*acquisitionSpeedScale)(float elapsedMs, float durationMs) = nullptr;
     float acquisitionRampMs = 0;
+    float travelScale = 1;
+    float pacingScale = 1;
+    float rampExponent = 1;
     float (*beginAcquisition)(void*) = nullptr;
     void* motionShapeContext = nullptr;
     void (*shapeMotion)(void*,float elapsedMs,float dt,float errorX,float errorY,float deadzone,float*,float*) = nullptr;
     bool guardNearLanding = false; ///< Default preserves upstream behavior.
+    bool preciseLock = false; ///< Retain the selected track and stop at device resolution.
+    bool preferReticleTarget = false; ///< Give an occupied box priority inside the FOV.
+    bool keepTargetIdentity = false; ///< Commit to one target while it is still visible.
+    bool allowReticleTransfer = true; ///< Cursor mode can deliberately enter a different box.
+    bool fastHandoff = false; ///< Switch to a confirmed alternative after two missed results.
+    float responseSpeedScale = 1.0f; ///< NoLimit acquisition response and pacing multiplier.
     bool recordMotion = true; ///< NoLimit transport adapter may acknowledge actual packets instead.
     float maxFingerSpeedPxS = 3200.0f;  ///< Ceiling on finger speed at full strength.
     float deadzoneMinPx = 2.0f;         ///< No movement when this close to the aim point...
@@ -156,6 +165,10 @@ public:
         crosshairX_ = x;
         crosshairY_ = y;
     }
+    void noteObservation(int64_t capturedNs) {
+        previousObservationNs_ = latestObservationNs_;
+        latestObservationNs_ = capturedNs;
+    }
 
     /**
      * Runs one control step at time `nowNs` (steady clock) and says what to do with the finger.
@@ -200,6 +213,8 @@ private:
         float movingShare = 0.0f;  ///< 0 for a target standing still, 1 for one clearly running.
         float nearShare = 0.0f;
         float currentDistance = 0.0f;
+        float observedErrorX = 0.0f;
+        float observedErrorY = 0.0f;
         float observationAgeS = 0.0f;
         bool innerBoxMode = false;
         float deadzone = 0.0f;     ///< Errors smaller than this are left alone.
@@ -216,6 +231,7 @@ private:
     struct Candidate {
         int index = -1;
         float metric = 0.0f;
+        bool underReticle = false;
     };
 
     /// A target that was given up on, and where it was, so that it is not taken up again at once when it is found again.
@@ -238,7 +254,7 @@ private:
     void giveUpOn(int64_t nowNs, const TrackView& seen);
     void forgetWatch();
     void rankTargets(const TrackView* views, int count, const ModelProfile& profile, Candidate* best,
-                     Candidate* locked) const;
+                     Candidate* locked, int64_t minimumSeenNs = 0) const;
     int keepOrSwitchLock(int64_t nowNs, const TrackView* views, const Candidate& best, const Candidate& locked);
     bool waitingForLostTarget(int64_t nowNs);
     void forgetTarget();
@@ -266,10 +282,12 @@ private:
     CameraMotion* motion_;
     float crosshairX_ = 0.0f;
     float crosshairY_ = 0.0f;
+    int64_t previousObservationNs_ = 0, latestObservationNs_ = 0;
 
     // Snapshots of the tracker, kept as members so a step allocates nothing. Pursuit::body points into them.
     int guardedTargetId_ = -1;
     bool nearAcquisition_ = false;
+    bool reachedLockedBox_ = false;
     int64_t acquisitionStartedNs_ = 0;
     float acquisitionDurationScale_ = 1;
     float peakMovingShare_ = 0;

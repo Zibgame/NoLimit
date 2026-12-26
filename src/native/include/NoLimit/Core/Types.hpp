@@ -19,11 +19,12 @@ struct Frame {
     std::chrono::nanoseconds media_time{};
     double capture_ms{};
     std::uint32_t width{}, height{};
-    bool desktop{},unchanged{}; // DXGI verified identical pixels; no inference required.
+    bool desktop{},unchanged{},black{},protected_content_masked{};
     int desktop_left{}, desktop_top{};
     std::vector<std::uint8_t> bgra; // top-down, tightly packed, B8G8R8A8
 };
 struct Detection { Rect bounds; float confidence{}; int class_id{}; };
+struct SceneShift { float x{},y{}; bool valid{}; };
 inline constexpr std::size_t max_detections = 256;
 struct DetectionBatch {
     std::uint64_t sequence{},pointer_updates_skipped{};
@@ -32,7 +33,7 @@ struct DetectionBatch {
     float scene_dx{},scene_dy{},scene_quality{};
     double scene_motion_ms{};
     std::uint32_t width{}, height{};
-    bool desktop{};
+    bool desktop{},black{},protected_content_masked{};
     int desktop_left{}, desktop_top{};
     std::array<Detection, max_detections> detections{};
     std::size_t count{},candidates{};

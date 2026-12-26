@@ -1,5 +1,7 @@
 #include <NoLimit/Inference/YoloDetector.hpp>
+#include <NoLimit/App/SceneMotionHistory.hpp>
 #include <NoLimit/Renderer/MotionTracker.hpp>
+#include <NoLimit/Renderer/DetectionHistory.hpp>
 #include <gtest/gtest.h>
 #include <cmath>
 using namespace nolimit;
@@ -41,8 +43,95 @@ TEST(MotionTracker, ExpiresNonemptyResultsAndResetsOnClassChangeOrGap) {
     tracker.update(batch(1,time,100));auto current=batch(2,time+20ms,120,1);tracker.update(current);
     EXPECT_FLOAT_EQ(tracker.project(current,time+50ms,true,40,150).detections[0].bounds.x,120);
     EXPECT_EQ(tracker.project(current,time+500ms,true,40,150).count,0U);
-    EXPECT_EQ(tracker.project(current,time+500ms,true,40,150,true).count,1U);
-    EXPECT_FLOAT_EQ(tracker.project(current,time+500ms,true,40,150,true).detections[0].bounds.x,120);
+    EXPECT_EQ(tracker.project(current,time+500ms,true,40,150,true).count,0U);
+    const auto& still=tracker.project(current,time+170ms,true,40,150,true);
+    ASSERT_EQ(still.count,1U);
+    EXPECT_FLOAT_EQ(still.detections[0].bounds.x,120);
     current=batch(3,time+1s,180,1);tracker.update(current);
     EXPECT_FLOAT_EQ(tracker.project(current,time+1020ms,true,40,150).detections[0].bounds.x,180);
+}
+
+TEST(MotionTracker, KeepsVisualVelocityAcrossOneMissWithoutExtendingHold) {
+    renderer::MotionTracker tracker;
+    renderer::DetectionHistory history;
+    const auto t=Clock::time_point{}+1s;
+    const auto consume=[&](const DetectionBatch& value) {
+        tracker.update(value);
+        history.update(value);
+    };
+    consume(batch(1,t,100));
+    consume(batch(2,t+20ms,120));
+    auto missing=batch(3,t+40ms,0);
+    missing.count=0;
+    consume(missing);
+    const auto now=t+60ms;
+    const auto& held=history.visible(now,40);
+    ASSERT_EQ(held.count,1u);
+    EXPECT_NEAR(tracker.project(held,now,true,40,150).detections[0].bounds.x,160,1e-5);
+    EXPECT_EQ(history.visible(now,0).count,0u);
+    EXPECT_EQ(history.visible(t+90ms,40).count,0u);
+    const auto next=batch(4,t+60ms,160);
+    consume(next);
+    EXPECT_NEAR(tracker.project(next,t+80ms,true,40,150).detections[0].bounds.x,180,1e-5);
+}
+
+TEST(MotionTracker, UsesRecentCameraMeasurementsAcrossSkippedInferenceFrames) {
+    app::SceneMotionHistory scene;
+    renderer::MotionTracker tracker;
+    const auto t=Clock::time_point{}+1s;
+    auto first=batch(1,t,160);
+    first.motion_to=t;
+    scene.update(1,first);
+    tracker.update(first);
+    auto second=batch(2,t+20ms,185);
+    second.motion_from=t;second.motion_to=t+20ms;
+    second.scene_dx=25;second.scene_quality=.9F;
+    scene.update(2,second);
+    tracker.update(second);
+
+    // The camera abruptly changes direction after the last inference frame.
+    for(std::uint64_t i=3;i<=4;++i) {
+        auto capture=second;
+        capture.motion_from=t+(i-2)*20ms;
+        capture.motion_to=capture.motion_from+20ms;
+        capture.scene_dx=-40;
+        scene.update(i,capture);
+    }
+    const auto now=t+65ms;
+    const auto shift=scene.between(second.sequence,now);
+    ASSERT_TRUE(shift.valid);
+    const auto& shown=tracker.project(second,now,true,40,120,false,shift);
+    ASSERT_EQ(shown.count,1u);
+    EXPECT_FLOAT_EQ(shown.detections[0].bounds.x,105.F);
+    EXPECT_FLOAT_EQ(second.detections[0].bounds.x,185.F);
+    EXPECT_FALSE(scene.between(second.sequence,t+200ms).valid);
+    auto cut=second;cut.motion_from=t+60ms;cut.motion_to=t+80ms;cut.scene_quality=0;
+    scene.update(5,cut);
+    EXPECT_FALSE(scene.between(second.sequence,t+80ms).valid);
+}
+
+TEST(MotionTracker, KeepsOlderBoxOnlyWhileTheDesktopConfirmsIdenticalPixels) {
+    renderer::MotionTracker tracker;
+    const auto t=Clock::time_point{}+1s;
+    const auto detection=batch(1,t,100);
+    const auto& still=tracker.project(detection,t+500ms,true,40,120,true,{},t+480ms);
+    ASSERT_EQ(still.count,1u);
+    EXPECT_FLOAT_EQ(still.detections[0].bounds.x,100.F);
+    EXPECT_EQ(tracker.project(detection,t+650ms,true,40,120).count,0u);
+}
+
+TEST(MotionTracker, SoftensSmallDetectionJitterButAcceptsLargeChangesImmediately) {
+    renderer::MotionTracker tracker;
+    const auto t=Clock::time_point{}+1s;
+    tracker.update(batch(1,t,100));
+    tracker.update(batch(2,t+20ms,100));
+    const auto noisy=batch(3,t+40ms,102);
+    tracker.update(noisy);
+    const auto at=t+60ms;
+    EXPECT_LT(std::fabs(tracker.project(noisy,at,true,35,150).detections[0].bounds.x-100),1.F);
+    EXPECT_FLOAT_EQ(tracker.project(noisy,at,false,35,150).detections[0].bounds.x,102);
+    EXPECT_FLOAT_EQ(tracker.project(noisy,at,true,0,150).detections[0].bounds.x,102);
+    const auto moved=batch(4,t+60ms,130);
+    tracker.update(moved);
+    EXPECT_GE(tracker.project(moved,t+80ms,true,35,150).detections[0].bounds.x,130);
 }

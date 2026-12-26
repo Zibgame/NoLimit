@@ -62,6 +62,140 @@ TEST(AimBuddyAdapter, OriginalHeadBodyAssociationUsesMeasuredHead) {
     EXPECT_LT(c.aim_point().second, 485);
     EXPECT_GE(c.target().track_id, 0);
 }
+TEST(AimBuddyAdapter, ReticlePriorityRetainsOccupiedBoxAndAllowsTransfer) {
+    AimController c;
+    auto s = config();
+    s.detection_area = 0;
+    s.sticky_aim = true;
+    s.precise_lock = true;
+    std::uint64_t sequence = 0;
+    const auto sample = [&](double cursor, float rival) {
+        const double now = 1000 + 16 * sequence;
+        auto b = image(460, 500, ++sequence, now);
+        b.detections[0].bounds = {410, 460, 100, 80};
+        b.count = 2;
+        b.detections[1] = {{rival - 16, 460, 32, 80}, .96F, 0};
+        (void)c.step(b, s, cursor, 500, 1000, 1000, -1, now);
+    };
+
+    for (int i = 0; i < 8; ++i)
+        sample(500, 570);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_NEAR(c.target().detection.bounds.x, 410, 2);
+    const auto first = c.target().track_id;
+
+    for (int i = 0; i < 16; ++i) {
+        sample(505, 570 - i * 1.8F);
+        ASSERT_TRUE(c.target().found);
+        EXPECT_EQ(c.target().track_id, first);
+    }
+
+    for (int i = 0; i < 8; ++i)
+        sample(543, 543);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_NE(c.target().track_id, first);
+    EXPECT_NEAR(c.target().detection.bounds.x, 527, 2);
+}
+
+TEST(AimBuddyAdapter, StickyFovKeepsNearestLockWhenARivalCrossesTheReticle) {
+    AimController c;
+    auto s=config();
+    s.detection_area=1;
+    s.sticky_aim=true;
+    int frame=0;
+    const auto observe=[&](float rival){
+        const double now=1000+frame*20;
+        auto b=image(430,500,++frame,now);
+        b.count=2;
+        b.detections[1]={{rival-20,460,40,80},.96F,1};
+        return c.step(b,s,500,500,1000,1000,-1,now);
+    };
+    for(int i=0;i<8;++i)(void)observe(600);
+    ASSERT_TRUE(c.target().found);
+    ASSERT_EQ(c.target().detection.class_id,0);
+    const auto identity=c.target().track_id;
+    for(int i=0;i<24;++i)(void)observe(std::max(500.F,600.F-i*10.F));
+    ASSERT_TRUE(c.target().found);
+    EXPECT_EQ(c.target().track_id,identity);
+}
+
+TEST(AimBuddyAdapter, HandsOffDisappearedTargetAfterTwoMissesWithConfirmedAlternative) {
+    AimController c;
+    auto s=config();
+    s.precise_lock=true;
+    s.sticky_aim=true;
+    s.sticky_grace=300;
+    const auto observe=[&](int i,bool original){
+        const double now=1000+i*80;
+        auto b=image(original?500:650,500,i+1,now);
+        if(original) {
+            b.count=2;
+            b.detections[1]={{630,460,40,80},.95F,0};
+        }
+        return c.step(b,s,500,500,1000,1000,-1,now+80);
+    };
+    for(int i=0;i<6;++i)(void)observe(i,true);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_NEAR(c.target().x,500,2);
+    const auto original_id=c.target().track_id;
+    const auto missed=observe(6,false);
+    EXPECT_FALSE(missed.active);
+    EXPECT_EQ(missed.dx,0);
+    (void)observe(7,false);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_NE(c.target().track_id,original_id);
+    EXPECT_NEAR(c.target().x,650,2);
+}
+TEST(AimBuddyAdapter, StickyFovReusesIdentityAfterTwoShortEmptyResults) {
+    AimController c;
+    auto s=config();
+    s.detection_area=1;
+    s.sticky_aim=true;
+    const auto observe=[&](int i,bool visible){
+        const double now=1000+i*25;
+        auto b=image(430,500,i+1,now);
+        if(!visible)b.count=0;
+        return c.step(b,s,500,500,1000,1000,-1,now);
+    };
+    for(int i=0;i<6;++i)(void)observe(i,true);
+    ASSERT_TRUE(c.target().found);
+    const auto identity=c.target().track_id;
+    for(int i=6;i<8;++i) {
+        const auto output=observe(i,false);
+        EXPECT_FALSE(output.active);
+        EXPECT_EQ(output.dx,0);
+    }
+    (void)observe(8,true);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_EQ(c.target().track_id,identity);
+}
+TEST(AimBuddyAdapter, StickyFovRecoversTargetInFlightBeforeConsideringTheRival) {
+    AimController c;
+    auto s=config();
+    s.detection_area=1;
+    s.sticky_aim=true;
+    s.sticky_grace=300;
+    const auto observe=[&](int i,bool original){
+        const double now=1000+i*40;
+        auto b=image(original?430:640,500,i+1,now);
+        if(original) {
+            b.count=2;
+            b.detections[1]={{620,460,40,80},.96F,0};
+        }
+        return c.step(b,s,500,500,1000,1000,-1,now);
+    };
+    for(int i=0;i<6;++i)(void)observe(i,true);
+    ASSERT_TRUE(c.target().found);
+    const auto identity=c.target().track_id;
+    for(int i=6;i<9;++i) {
+        const auto output=observe(i,false);
+        EXPECT_FALSE(output.active);
+        EXPECT_EQ(output.dx,0);
+    }
+    (void)observe(9,true);
+    ASSERT_TRUE(c.target().found);
+    EXPECT_EQ(c.target().track_id,identity);
+}
 TEST(AimBuddyAdapter, OutsideFovNeverGeneratesMotion) {
     AimController c;
     auto s = config();
@@ -91,6 +225,26 @@ TEST(AimBuddyAdapter, RepeatedImageDoesNotCreateNewIdentityAndStaleInputStops) {
     EXPECT_EQ(out.dx, 0);
     EXPECT_FALSE(out.active);
 }
+TEST(AimBuddyAdapter, BriefStaleIntervalsDoNotPreventAcquisitionAtCpuCadence) {
+    AimController c;
+    auto s=config();
+    s.precise_lock=true;
+    s.finish_brief_acquisition=true;
+    int motion=0;
+    for(int i=0;i<8;++i) {
+        const double captured=1000+i*82;
+        const auto observation=image(400,500,i+1,captured);
+        for(int age=90;age<172;age+=4) {
+            const auto out=c.step(observation,s,500,500,1000,1000,-1,captured+age);
+            if(age>150) {
+                EXPECT_EQ(out.dx,0);
+                EXPECT_EQ(out.dy,0);
+                EXPECT_FALSE(out.active);
+            } else motion+=out.dx;
+        }
+    }
+    EXPECT_LT(motion,0);
+}
 TEST(AimBuddyAdapter, VirtualTouchNeverProducesAnchorJump) {
     AimController c;
     auto s = config();
@@ -101,6 +255,29 @@ TEST(AimBuddyAdapter, VirtualTouchNeverProducesAnchorJump) {
         total += out.dx;
     }
     EXPECT_GT(total, 0);
+}
+
+TEST(AimBuddyAdapter, OptionalAcquisitionContinuesThroughOneBriefEmptyResult) {
+    auto settings=config();
+    settings.finish_brief_acquisition=true;
+    AimController enabled, disabled;
+    auto default_settings=settings;
+    default_settings.finish_brief_acquisition=false;
+    for(int i=0;i<5;++i) {
+        const auto now=1000+i*16;
+        const auto target=image(640,500,i+1,now);
+        (void)tick(enabled,target,settings,now);
+        (void)tick(disabled,target,default_settings,now);
+    }
+    ASSERT_TRUE(enabled.active());
+    ASSERT_TRUE(disabled.active());
+    const DetectionBatch missing;
+    const auto continued=tick(enabled,missing,settings,1080);
+    EXPECT_TRUE(continued.active);
+    EXPECT_GT(continued.dx,0);
+    EXPECT_FALSE(tick(disabled,missing,default_settings,1080).active);
+    EXPECT_FALSE(tick(enabled,missing,settings,1156).active);
+    EXPECT_FALSE(tick(enabled,missing,settings,1160).active);
 }
 TEST(AimBuddyAdapter, DelayedCameraLoopConvergesOnBothSides) {
     for (double direction : {-1., 1.}) {
@@ -158,6 +335,36 @@ TEST(AimBuddyAdapter, UnsentMovesAreNotRecordedAndRealPacketsAreAcknowledged) {
         }
     }
     EXPECT_TRUE(moving);
+}
+TEST(AimBuddyAdapter, HigherAcquisitionSpeedProducesMoreTravelOnTheSameObservations) {
+    const auto travel=[](int speed) {
+        AimController controller;
+        auto s=config();
+        s.flick_speed=speed;
+        int total=0;
+        for(int i=0;i<12;++i) {
+            const double now=1000+i*10;
+            total+=controller.step(image(620,500,i+1,now),s,500,500,1000,1000,-1,now).dx;
+        }
+        return total;
+    };
+    EXPECT_GT(travel(84),travel(6));
+}
+TEST(AimBuddyAdapter, PreciseLockCorrectsInsideTheConfiguredBodyTolerance) {
+    const auto travel=[](bool precise) {
+        AimController controller;
+        auto s=config();
+        s.aim_tolerance=20;
+        s.precise_lock=precise;
+        int total=0;
+        for(int i=0;i<18;++i) {
+            const double now=1000+i*10;
+            total+=controller.step(image(509,500,i+1,now),s,500,500,1000,1000,-1,now).dx;
+        }
+        return total;
+    };
+    EXPECT_EQ(travel(false),0);
+    EXPECT_GT(travel(true),0);
 }
 TEST(SceneMotion, MeasuresTranslatedBackgroundAndResetsAcrossGeometryChanges) {
     app::SceneMotion scene;
@@ -242,7 +449,7 @@ TEST(AimBuddyAdapter, CustomHeightRejectsOutOfRangeValues) {
 }
 
 TEST(Humanization, EnvelopeIsBoundedMonotonicAndEndsAtConfiguredSpeed) {
-    using humanization::acquisition_speed_scale;
+    using nolimit::aiming::humanization::acquisition_speed_scale;
     EXPECT_FLOAT_EQ(acquisition_speed_scale(0, 60), .4F);
     EXPECT_FLOAT_EQ(acquisition_speed_scale(30, 60), .7F);
     EXPECT_FLOAT_EQ(acquisition_speed_scale(60, 60), 1);
@@ -272,7 +479,7 @@ TEST(AimBuddyAdapter, HumanizationZeroDurationMatchesDisabledOutput) {
 }
 
 TEST(Humanization, EffectsAreIndependentBoundedAndStopAtRest) {
-    using humanization::MotionEffects;
+    using nolimit::aiming::humanization::MotionEffects;
     for (int mode = 0; mode < 4; ++mode) {
         MotionEffects effects(42);
         auto& s = effects.settings;
@@ -293,7 +500,7 @@ TEST(Humanization, EffectsAreIndependentBoundedAndStopAtRest) {
     }
 }
 TEST(Humanization, TremorAmplitudeAndFrequencyChangeActualOutput) {
-    using humanization::MotionEffects;
+    using nolimit::aiming::humanization::MotionEffects;
     MotionEffects a(42), b(42), c(42);
     for (auto* e : {&a, &b, &c}) {
         e->settings.bezier_enabled = e->settings.motion_smoothing_enabled = e->settings.transitions_enabled = false;
@@ -312,7 +519,7 @@ TEST(Humanization, TremorAmplitudeAndFrequencyChangeActualOutput) {
     EXPECT_GT(std::abs(cx - bx) + std::abs(cy - by), 1e-5F);
 }
 TEST(Humanization, SmoothingAndTransitionsUseOneFilterAndRejectReverseTravel) {
-    using humanization::MotionEffects;
+    using nolimit::aiming::humanization::MotionEffects;
     MotionEffects a, b;
     a.settings.transitions_enabled = true;
     a.settings.transition_ms = 30;

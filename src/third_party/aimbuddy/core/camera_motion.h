@@ -113,7 +113,8 @@ private:
     int64_t strafeSinceNs_ = 0;
     int strafeDirection_ = 0;
     bool strafeDiagonal_ = false, strafeSample_ = false, strafeConfirmed_ = false;
-    float strafeIntensity_ = 0, strafeRate_ = 0;
+    float strafeIntensity_ = 0, strafeRate_ = 0, strafeWeight_ = 0;
+    int64_t strafeLastSampleNs_ = 0;
 };
 
 }  // namespace aimbuddy

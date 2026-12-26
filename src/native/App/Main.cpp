@@ -8,6 +8,7 @@
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/spdlog.h>
 #include <shellapi.h>
+#include <algorithm>
 #include <array>
 #include <future>
 #include <condition_variable>
@@ -17,6 +18,7 @@
 #include <NoLimit/Renderer/MotionTracker.hpp>
 #include <NoLimit/Aiming/AimingEngine.hpp>
 #include <fstream>
+#include <cctype>
 namespace {
 using namespace nolimit;
 std::filesystem::path executable_directory() {
@@ -86,7 +88,7 @@ Options parse_options(const std::filesystem::path& directory) {
     return options;
 }
 void open_browser(const std::string& url) {
-    const std::wstring address(url.begin(),url.end());
+    const std::wstring address = std::wstring(url.begin(),url.end()) + L"/?panel=replace";
     std::array<wchar_t,32768> chrome{};DWORD bytes=static_cast<DWORD>(chrome.size()*sizeof(wchar_t));
     const wchar_t* key=L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\chrome.exe";
     auto result=RegGetValueW(HKEY_CURRENT_USER,key,nullptr,RRF_RT_REG_SZ,nullptr,chrome.data(),&bytes);
@@ -130,8 +132,16 @@ int run() {
     window.set_monitor(displays[options.monitor_index].handle);
     renderer::Renderer renderer(window.handle(),options.warp);
     ui::Overlay overlay(window,renderer);
-    const bool excluded=SetWindowDisplayAffinity(window.handle(),WDA_EXCLUDEFROMCAPTURE)!=FALSE;
     ui::OverlayState view;view.version=runtime.version();view.hardware=renderer.hardware();view.model="Chargement du modele...";
+    const auto apply_stream_visibility=[&](const bool share) {
+        const DWORD requested=share?WDA_NONE:WDA_EXCLUDEFROMCAPTURE;
+        DWORD actual{};
+        const bool applied=SetWindowDisplayAffinity(window.handle(),requested) &&
+            GetWindowDisplayAffinity(window.handle(),&actual) && actual==requested;
+        view.stream_visibility=applied?(share?"shared":"private"):(share?"share_error":"hidden");
+        if(!applied)spdlog::warn("Windows did not apply overlay capture mode {}",requested);
+        if(!share && !applied)ShowWindow(window.handle(),SW_HIDE);
+    };
     for(const auto& display:displays)view.monitors.push_back(display.label);
     ui::WebSettings initial;auto& defaults=initial.controls;
     defaults.confidence=options.yolo.confidence;defaults.iou=options.yolo.iou;defaults.class_filter=options.yolo.class_filter;
@@ -160,8 +170,12 @@ int run() {
         options.yolo.format=controls.format==0?inference::YoloFormat::v8:controls.format==1?inference::YoloFormat::v5:inference::YoloFormat::xyxy;
     };
     assign(desired);
+    apply_stream_visibility(controls.share_in_capture);
+    web.publish(view);
+    window.set_always_on_top(controls.always_on_top);
     std::unique_ptr<app::Pipeline> pipeline;inference::YoloDetector* active_yolo=nullptr;
     DetectionBatch latest;renderer::DetectionHistory history;renderer::MotionTracker tracker;
+    std::uint64_t consecutive_black_frames=0;
     aiming::AimingEngine aiming_engine;
     std::jthread makcu_connection;
     if(!options.smoke)makcu_connection=std::jthread([&, saved=desired](std::stop_token stop) mutable {
@@ -171,9 +185,12 @@ int run() {
             web.changed(connection_revision,saved);
             if(!web.input_pause_requested())try {
                 auto& device=mouse::makcu_device();const auto status=device.status();
-                if(!status.connected || status.port!=saved.controls.tiger.makcu_port) {
-                    const auto connected=device.connect(saved.controls.tiger.makcu_port);
-                    spdlog::info("MAKCU connected automatically on {} ({} baud)",connected.port,connected.baud);last_error.clear();
+                const std::string_view selected=saved.controls.tiger.makcu_port;
+                if(selected=="Auto" || !status.connected || status.port!=selected) {
+                    const auto connected=device.connect(selected);
+                    if(!status.connected || status.port!=connected.port || !last_error.empty())
+                        spdlog::info("MAKCU connected automatically on {} ({} baud)",connected.port,connected.baud);
+                    last_error.clear();
                 }
             } catch(const std::exception& e){if(last_error!=e.what()){last_error=e.what();spdlog::warn("MAKCU auto-connect: {}",last_error);}}
             wake.wait_for(wait_lock,stop,std::chrono::seconds(2),[]{return false;});
@@ -202,7 +219,6 @@ int run() {
             if(before!=ready.fingerprint)throw std::runtime_error("Model file changed during loading");
         } else detector=std::make_unique<EmptyDetector>();
         if(reuse_capture){ready.detector=std::move(detector);return ready;}
-        if(request.screen&&!excluded)throw std::runtime_error("Overlay capture exclusion unavailable");
         const auto monitor=request.screen?displays[request.monitor_index].handle:nullptr;
         ready.pipeline=std::make_unique<app::Pipeline>(request.source,std::move(detector),monitor,
                                                        request.yolo.capture_size>0?static_cast<std::uint32_t>(request.yolo.capture_size):0);
@@ -229,11 +245,20 @@ int run() {
         active_yolo=ready.yolo;active_options=ready.options;
         window.set_monitor(displays[active_options.monitor_index].handle);
         if(active_yolo){active_yolo->set_filter(controls.confidence,controls.iou,controls.class_filter);active_yolo->set_stretch(controls.stretch);}
-        latest={};history.reset();tracker.reset();view.status.clear();view.model_error.clear();view.demo=active_options.demo;
+        latest={};history.reset();tracker.reset();consecutive_black_frames=0;view.status.clear();view.capture_warning.clear();view.model_error.clear();view.demo=active_options.demo;
         view.source=active_options.screen?displays[active_options.monitor_index].label:active_options.source.empty()?"Image synthetique":active_options.source.filename().string();
         view.model=active_options.demo?"DEMONSTRATION":active_options.model.empty()?"AUCUN":active_options.model.filename().string()+(active_options.yolo.use_gpu?" | DirectML GPU":" | CPU");
         view.active_model=active_options.model.generic_string();view.model_state=active_yolo?"loaded":"unloaded";
         view.input_width=ready.info.input_width;view.input_height=ready.info.input_height;view.model_classes=ready.info.classes;
+        view.class_names=std::move(ready.info.class_names);
+        view.head_classes.clear();
+        for(std::size_t id=0;id<view.class_names.size();++id) {
+            auto name=view.class_names[id];
+            for(auto& c:name) c=std::isalnum(static_cast<unsigned char>(c))?
+                static_cast<char>(std::tolower(static_cast<unsigned char>(c))):'_';
+            if(name=="head" || name.starts_with("head_") || name.ends_with("_head") || name.find("_head_")!=std::string::npos)
+                view.head_classes.push_back(static_cast<int>(id));
+        }
         view.effective_format=static_cast<int>(ready.info.format);view.model_fingerprint=std::move(ready.fingerprint);++view.model_generation;
         web.applied(revision);spdlog::info("Model committed: {} generation={}",view.model,view.model_generation);
     };
@@ -247,7 +272,7 @@ int run() {
     unsigned rendered=0;bool alpha_ok=false,rectangle_ok=false;
     std::uint64_t total_boxes=0,detection_frames=0,detections_produced=0;
     auto last_trace=Clock::now(),last_publish=Clock::now();const auto epoch=Clock::now();
-    window.show();
+    if(view.stream_visibility!="hidden")window.show();
     while(window.pump()) {
         if(web.take_quit())break;
         if(window.take_control_request())open_browser(web.url());
@@ -255,6 +280,13 @@ int run() {
         if(web.changed(revision,desired) || reload) {
             const auto previous=options;const auto old_controls=controls;
             assign(desired);
+            if(controls.share_in_capture!=old_controls.share_in_capture) {
+                const bool was_hidden=view.stream_visibility=="hidden";
+                apply_stream_visibility(controls.share_in_capture);
+                if(was_hidden && view.stream_visibility!="hidden")window.show();
+                web.publish(view);
+            }
+            window.set_always_on_top(controls.always_on_top);
             const bool engine=reload || options.model!=previous.model || options.source!=previous.source ||
                 options.screen!=previous.screen || options.demo!=previous.demo || options.monitor_index!=previous.monitor_index ||
                 options.yolo.use_gpu!=previous.yolo.use_gpu || options.yolo.format!=previous.yolo.format || options.yolo.input_size!=previous.yolo.input_size || options.yolo.capture_size!=previous.yolo.capture_size;
@@ -263,7 +295,11 @@ int run() {
                 else {
                     if(active_yolo){active_yolo->set_filter(controls.confidence,controls.iou,controls.class_filter);active_yolo->set_stretch(controls.stretch);}
                     if(controls.class_filter!=old_controls.class_filter || controls.confidence!=old_controls.confidence ||
-                       controls.iou!=old_controls.iou || controls.stretch!=old_controls.stretch){history.reset();tracker.reset();}
+                       controls.iou!=old_controls.iou || controls.stretch!=old_controls.stretch) {
+                        latest={};history.reset();tracker.reset();aiming_engine.reset();
+                    }
+                    if(controls.head_class!=old_controls.head_class ||
+                       controls.tiger.aim_class_filter!=old_controls.tiger.aim_class_filter)aiming_engine.reset();
                 }
                 if(pipeline && !loading.valid() && !pending_engine && same_engine(active_options,options))web.applied(revision);
             } catch(const std::exception& e) {options=previous;view.status=e.what();spdlog::error("Configuration: {}",e.what());}
@@ -288,60 +324,106 @@ int run() {
                 active_options.monitor_index==loading_options.monitor_index;
             loading=std::async(std::launch::async,construct,loading_options,reuse_capture);
         }
-        if(window.minimized()){aiming_engine.reset();MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);continue;}
+        if(window.minimized() || (view.stream_visibility=="hidden" && !options.smoke)){
+            aiming_engine.reset();MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);continue;
+        }
         HANDLE event=renderer.frame_event();
-        const DWORD ready=MsgWaitForMultipleObjectsEx(1,&event,1000,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        const DWORD wait_ms=aiming_engine.synthetic_button_key()?150:1000;
+        const DWORD ready=MsgWaitForMultipleObjectsEx(1,&event,wait_ms,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         if(ready==WAIT_FAILED)throw std::runtime_error("Frame wait failed");
+        if(ready==WAIT_TIMEOUT && aiming_engine.synthetic_button_key())aiming_engine.reset();
         if(ready!=WAIT_OBJECT_0)continue;
         // Consume AFTER the presentation wait, immediately before drawing.
         if(pipeline) {
             try {if(pipeline->latest(latest)){
                 ++detection_frames;detections_produced+=latest.count;history.update(latest);tracker.update(latest);
+                if(latest.desktop && latest.black) ++consecutive_black_frames;
+                else consecutive_black_frames=0;
+                if(latest.protected_content_masked)
+                    view.capture_warning="Windows reports that DXGI masked protected pixels on this display.";
+                else if(consecutive_black_frames>=30)
+                    view.capture_warning="Capture is consistently black. Check the selected display or try borderless windowed mode.";
+                else view.capture_warning.clear();
                 // Tiger Bot — aim assist humanisé
                 if(view.model_state=="loaded")view.model_state="active";
             }}catch(const std::exception& e){
                 view.status=e.what();view.model_error=e.what();view.model_state="error";view.active_model.clear();
-                pipeline.reset();active_yolo=nullptr;latest={};history.reset();tracker.reset();if(options.smoke)throw;
+                pipeline.reset();active_yolo=nullptr;latest={};history.reset();tracker.reset();
+                consecutive_black_frames=0;view.capture_warning.clear();if(options.smoke)throw;
             }
         }
         auto effective_controls=controls;
-        if(controls.tiger.secondary_fov_enabled && !web.input_pause_requested() && input::is_down(controls.tiger.second_aim_keybind)) {
+        if(controls.tiger.secondary_fov_enabled && !web.input_pause_requested() && input::binding_is_down(controls.tiger.second_aim_keybind,aiming_engine.synthetic_button_key())) {
             effective_controls.fov_radius=static_cast<float>(controls.tiger.secondary_fov_radius);
             effective_controls.tiger.fov_radius=static_cast<int>(effective_controls.fov_radius);
         }
         const auto start=Clock::now();if(!renderer.begin_frame())continue;
         const auto& retained=history.visible(start,controls.hold_ms);
+        const auto verified=pipeline?pipeline->scene_verified_at(retained.sequence,start):Clock::time_point{};
+        const auto shift=pipeline && controls.tracking && retained.count && verified==Clock::time_point{} ?
+            pipeline->scene_shift(retained.sequence,start):SceneShift{};
         const auto& shown=tracker.project(retained,start,controls.tracking,controls.prediction_ms,controls.stale_ms,
-            pipeline && pipeline->scene_unchanged(retained.sequence,start));
+            verified!=Clock::time_point{},shift,verified);
+        const auto is_head=[&](int class_id) {
+            if(controls.head_class==-2)
+                return std::find(view.head_classes.begin(),view.head_classes.end(),class_id)!=view.head_classes.end();
+            return controls.head_class>=0 && class_id==controls.head_class;
+        };
+        const int aim_head=controls.head_class==-2 ? (view.head_classes.empty()?-1:view.head_classes.front()) : controls.head_class;
         // The bindings are polled at render cadence, including when desktop
         // pixels are unchanged, so releasing a key immediately stops actions.
         DetectionBatch aim_frame;
-        if(controls.tiger.enabled && shown.count) {
+        SceneShift click_shift;
+        std::array<bool,max_detections> aim_class_matches{};
+        const int aim_class=controls.tiger.aim_class_filter;
+        const bool selected_head=aim_class>=0 && is_head(aim_class);
+        if((controls.tiger.enabled || controls.tiger.click_management_enabled) && latest.sequence) {
             // Overlay projection is visual only. Steering uses timestamped observations;
             // otherwise display extrapolation and pending-command compensation add twice.
-            aim_frame=retained;
+            aim_frame=latest;
+            if(latest.sequence==retained.sequence && verified>aim_frame.captured) {
+                // DXGI confirmed the same pixels. Refresh their observation time
+                // without replaying the old motion measurement.
+                aim_frame.captured=verified;
+                aim_frame.motion_from=aim_frame.motion_to={};
+            }
             POINT origin{};ClientToScreen(window.handle(),&origin);
-            const float sx=shown.desktop?1.F:static_cast<float>(renderer.width())/shown.width;
-            const float sy=shown.desktop?1.F:static_cast<float>(renderer.height())/shown.height;
+            const float sx=latest.desktop?1.F:static_cast<float>(renderer.width())/latest.width;
+            const float sy=latest.desktop?1.F:static_cast<float>(renderer.height())/latest.height;
+            if(controls.tiger.click_management_enabled && pipeline && aim_frame.captured==latest.captured) {
+                click_shift=pipeline->scene_shift(latest.sequence,start);
+                click_shift.x*=sx;
+                click_shift.y*=sy;
+            }
             aim_frame.scene_dx*=sx;aim_frame.scene_dy*=sy;
             for(std::size_t i=0;i<aim_frame.count;++i) {
-                auto& b=aim_frame.detections[i].bounds;
-                b.x=shown.desktop?b.x+shown.desktop_left-origin.x:b.x*sx;
-                b.y=shown.desktop?b.y+shown.desktop_top-origin.y:b.y*sy;
+                auto& detection=aim_frame.detections[i];
+                if(aim_class>=0)aim_class_matches[i]=detection.class_id==aim_class;
+                else if(aim_class<-1 && detection.class_id>=0 &&
+                        static_cast<std::size_t>(detection.class_id)<view.class_names.size())
+                    aim_class_matches[i]=view.class_names[detection.class_id].starts_with(aim_class==-2?"ct_":"t_");
+                if(is_head(detection.class_id)) detection.class_id=aim_head;
+                auto& b=detection.bounds;
+                b.x=latest.desktop?b.x+latest.desktop_left-origin.x:b.x*sx;
+                b.y=latest.desktop?b.y+latest.desktop_top-origin.y:b.y*sy;
                 b.width*=sx;b.height*=sy;
             }
         }
-        POINT cursor{};
+        POINT cursor{-1,-1};
+        const bool cursor_inside=controls.tiger.detection_area!=1 && GetCursorPos(&cursor) && ScreenToClient(window.handle(),&cursor) &&
+            cursor.x>=0 && cursor.y>=0 && cursor.x<static_cast<LONG>(renderer.width()) && cursor.y<static_cast<LONG>(renderer.height());
         if(web.input_pause_requested()) {
             aiming_engine.reset();
             if(!aiming_engine.is_trigger_pressed())web.acknowledge_input_pause();
-        } else if(controls.tiger.detection_area==1 ||
-           (GetCursorPos(&cursor) && ScreenToClient(window.handle(),&cursor) &&
-            cursor.x>=0 && cursor.y>=0 && cursor.x<static_cast<LONG>(renderer.width()) && cursor.y<static_cast<LONG>(renderer.height()))) {
+        } else if(controls.tiger.detection_area==1 || cursor_inside || controls.tiger.click_management_enabled || controls.tiger.auto_body_in_fov) {
             const auto [reference_x,reference_y]=aiming::movement_reference(
-                controls.tiger,cursor.x,cursor.y,renderer.width(),renderer.height());
+                controls.tiger,cursor_inside?cursor.x:-1,cursor_inside?cursor.y:-1,renderer.width(),renderer.height());
+            const HWND foreground=(controls.tiger.click_management_enabled || controls.tiger.auto_body_in_fov)?GetForegroundWindow():nullptr;
+            const bool capture_foreground=foreground && foreground!=window.handle() &&
+                MonitorFromWindow(foreground,MONITOR_DEFAULTTONULL)==MonitorFromWindow(window.handle(),MONITOR_DEFAULTTONEAREST);
             aiming_engine.update(aim_frame,effective_controls.tiger,reference_x,reference_y,
-                                 renderer.width(),renderer.height(),controls.head_class);
+                                 renderer.width(),renderer.height(),aim_head,latest.count!=0,
+                                 capture_foreground,aim_class_matches,selected_head,click_shift);
         } else aiming_engine.reset();
         view.candidates=latest.candidates;view.best_score=latest.best_score;view.pointer_updates_skipped=latest.pointer_updates_skipped;
         metrics.set_pipeline(latest,start);view.metrics=metrics.snapshot();view.detections=latest.count;
@@ -356,6 +438,8 @@ int run() {
     view.tiger_target_score=aiming_engine.target_score();
     view.tiger_aim_phase=aiming_engine.aim_phase();
     view.tiger_shots_fired=aiming_engine.shots_fired();
+    view.click_status=aiming_engine.click_status();
+    view.aim_status=aiming_engine.aim_status();
         if(view.demo)renderer.draw_rectangles({rectangles.data(),rectangle_count});
         if(options.smoke && rendered==0) {
             alpha_ok=renderer.read_pixel(renderer.width()-1,renderer.height()-1)[3]==0;
@@ -370,7 +454,9 @@ int run() {
             const double seconds=std::chrono::duration<double>(start-epoch).count();
             for(std::size_t i=0;i<shown.count;++i) {
                 const auto& detection=shown.detections[i];const auto& b=detection.bounds;
-                const auto& style=controls.head_class>=0 && detection.class_id==controls.head_class?controls.heads:controls.boxes;
+                const bool head=is_head(detection.class_id);
+                if(!head && controls.box_class>=0 && detection.class_id!=controls.box_class)continue;
+                const auto& style=head?controls.heads:controls.boxes;
                 if(!style.enabled)continue;
                 const float x=shown.desktop?b.x+shown.desktop_left-origin.x:b.x*sx;
                 const float y=shown.desktop?b.y+shown.desktop_top-origin.y:b.y*sy;
@@ -397,7 +483,12 @@ int run() {
                 if(overlap>best_overlap){best_overlap=overlap;view.inner_box_debug_bounds=r;}
             }
         }
-        overlay.draw(view,effective_controls);overlay.submit();metrics.record(start,milliseconds(Clock::now()-start));
+        if(effective_controls.fov_enabled || effective_controls.show_fps ||
+           view.inner_box_debug_bounds.width>0 || !view.status.empty() || !view.capture_warning.empty()) {
+            overlay.draw(view,effective_controls);
+            overlay.submit();
+        }
+        metrics.record(start,milliseconds(Clock::now()-start));
         renderer.present();++rendered;
         if(Clock::now()-last_publish>=std::chrono::milliseconds(100)){web.publish(view);last_publish=Clock::now();}
         if(Clock::now()-last_trace>=std::chrono::seconds(2)) {
@@ -416,9 +507,11 @@ int run() {
         const bool passed=rendered==options.frames && alpha_ok && rectangle_ok && covered && pipeline && pipeline->inferred()>0;
         const auto& m=metrics.snapshot();
         const nlohmann::json report{{"passed",passed},{"frames",rendered},{"hardware",renderer.hardware()},
-            {"overlay",window.overlay()},{"screen_capture",options.screen},{"capture_excluded",excluded},
+            {"overlay",window.overlay()},{"screen_capture",options.screen},{"capture_excluded",view.stream_visibility=="private"},
+            {"stream_visibility",view.stream_visibility},
             {"click_through",window.click_through()},{"width",renderer.width()},{"height",renderer.height()},{"monitor_covered",covered},
             {"ort_version",view.version},{"model",view.model},{"demo",options.demo},{"boxes_drawn",total_boxes},
+            {"class_names",view.class_names},{"head_classes",view.head_classes},
             {"detection_frames",detection_frames},{"detections_produced",detections_produced},
             {"monitor_index",options.monitor_index+1},{"monitor_count",displays.size()},
             {"desktop_left",latest.desktop_left},{"desktop_top",latest.desktop_top},{"pointer_updates_skipped",latest.pointer_updates_skipped},

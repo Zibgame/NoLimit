@@ -35,6 +35,7 @@ struct ModelInfo {
     int input_width{},input_height{},classes{};
     YoloFormat format{YoloFormat::v8};
     std::vector<std::int64_t> output_shape;
+    std::vector<std::string> class_names;
 };
 [[nodiscard]] YoloFormat resolve_yolo_format(std::span<const std::int64_t>,YoloFormat requested);
 class YoloDecoder final {

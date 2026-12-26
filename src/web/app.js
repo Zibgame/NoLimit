@@ -1,15 +1,6 @@
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-const id=p=>p.replaceAll(".","-");
-const icon=n=>'<svg aria-hidden="true"><use href="#'+n+'"/></svg>';
-const toggle=(p,label)=>'<label class="switch"><input type="checkbox" role="switch" data-setting="'+p+'" aria-label="'+label+'"><span></span></label>';
-const row=(label,content,note="")=>'<div class="control-row"><div><label>'+label+'</label>'+(note?'<p>'+note+'</p>':"")+'</div>'+content+'</div>';
-const range=(p,label,min,max,step,unit="",percent=false)=>'<div class="control-label"><label for="'+id(p)+'">'+label+'</label><output data-value="'+p+'" data-unit="'+unit+'" '+(percent?"data-percent":"")+'></output></div><input id="'+id(p)+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" data-setting="'+p+'">';
-const color=(p,label)=>row(label,'<div class="color-field"><input id="'+id(p)+'" aria-label="'+label+'" type="color" data-setting="'+p+'"><span data-hex="'+p+'"></span></div>');
-const select=(p,label,items,number=false)=>row(label,'<select aria-label="'+label+'" data-setting="'+p+'" '+(number?"data-number":"")+'>'+items.map(([v,t])=>'<option value="'+v+'">'+t+'</option>').join("")+'</select>');
-const card=(title,subtitle,content,symbol="box",switchPath="")=>'<section class="card"><div class="card-heading"><span class="card-icon '+(title==="Head boxes"?"rose-icon":"violet-icon")+'">'+icon(symbol)+'</span><div><h2>'+title+'</h2><p>'+subtitle+'</p></div>'+(switchPath?toggle(switchPath,title):"")+'</div><div class="card-content">'+content+'</div></section>';
-const tile=(parts,wide=false)=>'<div class="setting-tile'+(wide?' setting-tile-wide':'')+'">'+parts+'</div>';
-const tiles=(...items)=>'<div class="setting-grid">'+items.join("")+'</div>';
+const {id, icon, toggle, row, range, color, select, card, tile, tiles, keybindField, kushToggle, kushSlider, kushSelect, kushSection}=NoLimitComponents;
 const formats=[["1","Raw YOLOv5"],["0","Raw YOLOv8 / YOLO11"],["2","Final xyxy"]];
 const styles=[["full","Full rectangle"],["corners","Corner box"]];
 const classes=[["-1","All classes"],["0","Class 0"],["1","Class 1"]];
@@ -20,14 +11,15 @@ tiles(
  tile(color("boxes.color","Primary color")+swatches),
  tile(range("boxes.width","Thickness",1,6,.5," px")),
  tile(range("boxes.opacity","Opacity",0,1,.01,"",true)),
- tile(select("boxes.style","Box style",styles))
+ tile(select("boxes.style","Box style",styles)),
+ tile(select("boxes.classId","Box class",[["-1","All non-head classes"]],true))
 )+
 '<div class="effect-panel">'+row('Rainbow effect <span class="mini-badge">ANIMATED</span>',toggle("boxes.rainbow","Enable rainbow"),"Cycles through the color spectrum.")+'<div class="rainbow-strip"></div>'+range("boxes.speed","Animation speed",.02,2,.01," Hz")+'</div>'+
 tile(row("Box fill",toggle("boxes.filled","Fill boxes"),"Adds a translucent fill inside each box.")+
 range("boxes.fillOpacity","Fill opacity",0,.5,.01,"",true),true),"box","boxes.enabled")+
 card("Head boxes","Separate style for the assigned class",
-select("heads.classId","Model head class",[["-1","Unassigned"],["0","Class 0"],["1","Class 1"]],true)+
-'<p class="field-note">The Workshop assigns known model classes automatically.</p>'+
+select("heads.classId","Model head class",[["-2","Auto (model labels)"],["-1","Unassigned"],["0","Class 0"],["1","Class 1"]],true)+
+'<p class="field-note">Auto uses every head label in the loaded model. A manual selection overrides it.</p>'+
 tiles(
  tile(color("heads.color","Head box color")),
  tile(range("heads.width","Thickness",1,6,.5," px")),
@@ -60,6 +52,11 @@ card("Capture source","Select a display or saved media",
 '<button id="screen-source" class="primary-button wide">Use this display</button>'+
 '<label for="media-path">Local image or video</label><div class="input-action"><input id="media-path" type="text" placeholder="C:\\Videos\\example.mp4" spellcheck="false"><button id="apply-media" class="secondary-button">Open</button></div>'+
 '<label class="upload-button" for="media-file">'+icon("upload")+'Import image or video<input id="media-file" type="file" accept=".png,.jpg,.jpeg,.bmp,.mp4,.mkv,.avi,.wmv,.mov" class="file-picker"></label>',"screen")+
+'<section class="card compact-card"><div class="card-content">'+row("Always on top",toggle("overlay.alwaysOnTop","Keep the overlay above other windows"),"Keeps the borderless overlay above other applications, including after Alt+Tab. Clicks still pass through and the overlay never takes keyboard focus.")+'</div></section>'+
+card("Stream visibility","Choose who sees the overlay",
+row("Show overlay in screen sharing",toggle("overlay.shareInCapture","Show overlay in screen sharing"),
+"Turn on when sharing your display from OBS or Discord. Turn off to exclude the overlay from compatible Windows captures. Check the preview for the capture source you selected.")+
+'<p class="field-note" id="stream-visibility-status" role="status">Waiting for Windows…</p>',"screen")+
 '<section class="card"><div class="card-heading"><span class="card-icon violet-icon">'+icon("screen")+'</span><div><h2>Engine status</h2><p>Live engine measurements</p></div></div><dl class="diagnostics"><div><dt>Engine</dt><dd id="engine-name">—</dd></div><div><dt>ONNX Runtime</dt><dd id="ort-version">—</dd></div><div><dt>Active source</dt><dd id="source-name">—</dd></div><div><dt>Frames processed</dt><dd id="inferred-count">—</dd></div><div><dt>Frames dropped</dt><dd id="dropped-count">—</dd></div></dl><div class="system-actions"><button id="reload" class="secondary-button">Reload engine</button><button id="quit" class="danger-button">Close NoLimit</button></div></section>';
 
 $("#visual-controls").innerHTML+=card("Field of view","Circle centered on the overlay",
@@ -84,14 +81,6 @@ $("#workshop-controls").innerHTML='<section class="card"><div class="card-headin
 $("#detection-controls").innerHTML+='<section class="card compact-card"><div class="card-content"><button id="balanced-defaults" class="secondary-button">Apply balanced preset</button><p class="field-note">Confidence 0.50 · hold 40 ms · prediction 40 ms.</p></div></section>';
 $("#balanced-defaults").addEventListener("click",()=>{queue({detection:{confidence:.5,iou:.45,holdMs:40,tracking:true,predictionMs:40,staleMs:150}});renderControls();});
 // === Aim Assist - KUSH Control Panel ===
-const keybindField = (setting, label) => '<div class="kush-keybind"><input type="text" class="keybind-display" aria-label="'+label+'" data-setting="'+setting+'" readonly placeholder="Unassigned"><button type="button" class="keybind-capture" data-target="'+setting+'">Set</button><button type="button" class="keybind-clear" data-target="'+setting+'" aria-label="Clear '+label+'">Clear</button><select class="keybind-mouse-choice" data-target="'+setting+'" aria-label="Mouse button for '+label+'"><option value="">Mouse button…</option><option value="MouseLeft">Left click</option><option value="MouseRight">Right click</option><option value="MouseMiddle">Middle click</option><option value="MouseBack">Mouse button 4</option><option value="MouseForward">Mouse button 5</option></select></div>';
-const kushToggle = (setting, label) => '<div class="kush-toggle-row"><label>'+label+'</label>'+toggle(setting, label)+'</div>';
-const kushSlider = (setting, label, min, max, step, unit) => '<div class="kush-slider-block setting-tile">'+range(setting, label, min, max, step, unit)+'</div>';
-const kushSelect = (setting, label, items) => '<div class="kush-select-row"><label>'+label+'</label><select aria-label="'+label+'" data-setting="'+setting+'" data-number>'+
-    items.map(([v,t]) => '<option value="'+v+'">'+t+'</option>').join('')+'</select></div>';
-const kushSection = (title, content) => '<section class="kush-card"><div class="kush-card-header"><span class="tiger-section-icon">'+icon("tune")+'</span><h2>'+title+'</h2></div><div class="kush-card-body">'+content+'</div></section>';
-const kushActionBtn = (label, id) => '<button id="'+id+'" class="kush-action-btn">'+label+'</button>';
-
 const tigerStatusBar = '<div class="tiger-status-bar"><div class="tiger-status-item"><span class="stat-label">Status</span><span class="status-row"><span class="status-indicator" id="tiger-status-dot"></span><span id="tiger-status-text">Inactive</span></span></div><div class="tiger-status-item"><span class="stat-label">Phase</span><span id="tiger-phase">—</span></div><div class="tiger-status-item"><span class="stat-label">Engine</span><span id="tiger-shots">AimBuddy</span></div><div class="tiger-status-item"><span class="stat-label">MAKCU output</span><span id="tiger-acc">—</span></div></div>';
 
 $("#tiger-controls").innerHTML=tigerStatusBar+
@@ -99,14 +88,16 @@ $("#tiger-controls").innerHTML=tigerStatusBar+
   '<div class="tracking-groups">'+
   '<section class="tracking-group"><h3>Response</h3>'+
   kushToggle('tiger.enabled','Enable Aim Assist')+
+  kushToggle('tiger.autoBodyInFov','Auto aim at body in FOV')+
   kushSlider('tiger.mouseSensitivity','Assist strength',0,2,.05,'')+
-  kushSlider('tiger.flickSpeed','Speed limit',0,100,1,' %')+
+  kushSlider('tiger.flickSpeed','Acquisition speed',0,100,1,' %')+
   kushSlider('tiger.cameraGain','Initial camera gain',.1,8,.05,' px / count')+
-  '<p class="kush-hint">Initial gain applies until AimBuddy calibrates from scene motion.</p>'+
+  '<p class="kush-hint">Initial gain estimates how many screen pixels one mouse count moves before automatic calibration.</p>'+
   '</section><section class="tracking-group"><h3>Movement compensation</h3>'+
   kushToggle('tiger.strafeCompensation','Strafe Compensation')+
   '<p class="kush-hint">A/Q or D indicates direction. Compensation requires visible background motion, so a held key against a wall is not enough.</p>'+
   kushSlider('tiger.strafeIntensity','Strafe intensity',0,1,.05,'')+
+  kushToggle('tiger.strafeInverted','Invert strafe direction')+
   kushToggle('tiger.innerBoxEnabled','Enable Inner Box')+
   kushSlider('tiger.innerBoxWidthPct','Inner Box Width',10,100,1,' %')+
   kushToggle('tiger.innerBoxDebug','Show inner box in Debug')+
@@ -114,13 +105,33 @@ $("#tiger-controls").innerHTML=tigerStatusBar+
   '<p class="kush-hint">Turn both options off to use standard AimBuddy movement. Your settings are saved for next time.</p>'+
   '</section><section class="tracking-group"><h3>Target stability</h3>'+
   kushToggle('tiger.stickyAim','Sticky aim')+
+  '<p class="kush-hint">Keeps the acquired target while visible. After a brief miss, resumes on the same track when it returns.</p>'+
+  kushToggle('tiger.preciseLock','Precise lock')+
+  '<p class="kush-hint">Keeps the selected target and follows its configured head or body point. Applies Bézier when enabled. Uses mouse resolution instead of box tolerance.</p>'+
+  kushToggle('tiger.preferReticleTarget','Prefer box under reticle')+
+  '<p class="kush-hint">Picks the nearest target in the FOV. In Cursor mode, moving onto a different box can transfer the lock.</p>'+
+  kushToggle('tiger.fastHandoff','Fast target handoff')+
+  '<p class="kush-hint">With Sticky aim, fast handoff starts after the reticle reaches the box. During approach, the recovery delay protects the current target.</p>'+
+  kushToggle('tiger.finishBriefAcquisition','Continue on brief detection loss')+
+  '<p class="kush-hint">Experimental. Uses the last observation for up to 75 ms during an acquisition while the binding stays held.</p>'+
   kushSlider('tiger.stickyGrace','Target loss grace period',50,300,5,' ms')+
   kushSlider('tiger.aimTolerance','Minimum body tolerance',0,50,1,' px')+
   kushSlider('tiger.aimToleranceHead','Head-priority tolerance',0,50,1,' px')+
   '<p class="kush-hint">Tolerance sets the minimum correction distance. 0 keeps the native 2 px minimum.</p>'+
-  '</section></div>')+
+  '</section></div><details class="speed-lab"><summary>Developer controls <span>Speed &amp; response</span></summary><div class="tracking-groups">'+
+  '<div>'+kushSlider('tiger.speedCeiling','Speed ceiling',800,12800,100,' px/s')+
+  '<p class="kush-hint">Maximum at 100% acquisition speed. Strength still applies.</p></div>'+
+  '<div>'+kushSlider('tiger.responsePct','Response',25,250,5,' %')+
+  '<p class="kush-hint">Reaction to position error and camera feedback.</p></div>'+
+  '<div>'+kushSlider('tiger.travelPct','Pending travel limit',25,250,5,' %')+
+  '<p class="kush-hint">Maximum unconfirmed movement. Higher values can overshoot.</p></div>'+
+  '<div>'+kushSlider('tiger.pacingPct','Distance pacing',25,300,5,' %')+
+  '<p class="kush-hint">How fast the travel budget is spent far from the target.</p></div>'+
+  '<div>'+kushSlider('tiger.rampExponent','Ramp exponent',25,300,5,' %')+
+  '<p class="kush-hint">Below 100% accelerates earlier. Enable minimum jerk in Humanization.</p></div>'+
+  '</div></details>')+
  kushSection('MAKCU device',
-  '<select id="makcu-port" aria-label="MAKCU port"><option value="COM3">COM3 · default port</option></select>'+
+  '<select id="makcu-port" aria-label="MAKCU port"><option value="Auto">Auto · Toolkit virtual port</option></select>'+
   '<div class="makcu-actions"><button id="makcu-refresh" class="secondary-button" type="button">Refresh</button><button id="makcu-self-test" class="primary-button" type="button">Test MAKCU · 3 movements</button></div>'+
   '<p id="makcu-status" class="kush-hint" role="status">Connect MAKCU to the selected serial port.</p>')+
  kushSection('Bindings and selection',
@@ -132,6 +143,7 @@ $("#tiger-controls").innerHTML=tigerStatusBar+
   kushToggle('tiger.targetHead','Prioritize head box')+
   '<p class="kush-hint">Assign the head class in ESP. AimBuddy estimates an upper-body point when no head class is assigned.</p>'+
   kushSelect('tiger.detectionArea','Selection',[['1','FOV center'],['0','Cursor'],['2','Confidence'],['3','Disabled']])+
+  kushSelect('tiger.aimClassFilter','Aim target class',[[-1,'All classes']])+
   kushSelect('tiger.aimBoundary','Automatic target point',[['0','Chest'],['1','Center']])+
   kushToggle('tiger.yOffsetPctEnabled','Custom body height')+
   kushSlider('tiger.yOffsetPct','Body box height',0,100,1,' %')+
@@ -153,10 +165,27 @@ humanPane.innerHTML='<div class="tiger-column"><p class="kush-hint">These indepe
  kushSection('Smooth transitions',kushToggle('tiger.transitionsEnabled','Enable transitions')+kushSlider('tiger.transitionMs','Transition duration',10,120,5,' ms')+'<p class="kush-hint">Softens early direction changes using the shared smoothing filter.</p>')+'</div>';
 const recoilPane=document.createElement("div");recoilPane.id="aim-recoil";recoilPane.className="tiger-columns";recoilPane.style.display="none";
 recoilPane.innerHTML='<div class="tiger-column">'+kushSection('Recoil Dynamics',kushToggle('tiger.recoilEnabled','Enable recoil compensation')+'<p class="kush-hint">Runs while left click is held and stops on release. Active AimBuddy tracking takes priority.</p>'+kushSlider('tiger.recoilVerticalSpeed','Vertical speed',0,500,1,' counts/s')+kushSlider('tiger.recoilLeftLimit','Left excursion limit',0,100,1,' counts')+kushSlider('tiger.recoilRightLimit','Right excursion limit',0,100,1,' counts')+kushSlider('tiger.recoilLateralHz','Average lateral rate',.2,12,.2,' Hz')+'<p class="kush-hint">Vertical speed sets the average downward rate. Lateral limits are measured in device counts from the start of each press. Set both to zero to disable lateral movement.</p>')+'</div><div class="tiger-column">'+kushSection('Motion profile',kushSlider('tiger.recoilSmoothingMs','Smoothing',0,50,1,' ms')+kushSlider('tiger.recoilHumanization','Variation intensity',0,5,.05,'')+kushSlider('tiger.recoilAccelerationMs','Acceleration ramp',0,500,5,' ms')+kushSlider('tiger.recoilDelayMs','Activation delay',0,1000,5,' ms')+'<p class="kush-hint">Smoothing softens speed changes. Variation ranges from steady descent at 0 to stronger changes at 5. Ramp and delay apply after each press.</p>')+'</div>';
+const clickPane=document.createElement("div");clickPane.id="aim-click";clickPane.className="tiger-columns";clickPane.style.display="none";
+clickPane.innerHTML='<div class="tiger-column">'+kushSection('Click Management',
+ kushToggle('tiger.clickManagementEnabled','Enable click management')+
+ '<p class="kush-hint">Triggers when the exact center of the overlay enters a matching detection. Hold mode releases when the center leaves or the detection is lost.</p>'+
+ kushSelect('tiger.clickTarget','Detection target',[[0,'Head or body'],[1,'Body only'],[2,'Head only']])+
+ kushToggle('tiger.clickCenterOnly','Center zone only')+
+ kushSlider('tiger.clickCenterPercent','Center zone size',10,100,1,' %')+
+ '<p class="kush-hint">At 50%, only the middle half of the box width and height can trigger a click.</p>'+
+ kushSelect('tiger.clickButton','Output button',[[0,'Left mouse'],[1,'Right mouse'],[2,'Middle mouse'],[3,'Mouse 4'],[4,'Mouse 5']])+
+ kushToggle('tiger.clickTapOnEntry','Single click on entry')+
+ '<p class="kush-hint">For single-shot actions, sends one short click and frees the button for manual input while the reticle stays inside.</p>'+
+ kushToggle('tiger.clickAimAssist','Use Aim Assist during automatic clicks')+
+ '<p class="kush-hint">While the automatic button is held, uses your Aim Assist settings, including Sticky Aim if enabled.</p>'+
+ kushSlider('tiger.clickDelayMs','Delay',0,5000,10,' ms')+
+ kushSlider('tiger.clickDelayVariationMs','Random delay variation',0,1000,5,' ms')+
+ '<p class="kush-hint">Variation adds or subtracts up to the selected time for each activation. A delay can never be below zero.</p>')+
+ '<p id="click-status" class="kush-hint" role="status">Disabled</p></div>';
 const aimSubmenu=document.createElement("nav");aimSubmenu.setAttribute("aria-label","Aim settings");aimSubmenu.style.cssText="display:flex;gap:12px;margin:0 0 20px;flex-wrap:wrap";
-aimSubmenu.innerHTML='<button type="button" class="primary-button" data-aim-subtab="general" aria-pressed="true">Aim settings</button><button type="button" class="secondary-button" data-aim-subtab="humanization" aria-pressed="false">Humanization</button><button type="button" class="secondary-button" data-aim-subtab="recoil" aria-pressed="false">Recoil Dynamics</button>';
-aimSubmenu.querySelectorAll('button').forEach(button=>button.onclick=()=>{const selected=button.dataset.aimSubtab;for(const [id,pane] of [['general',tigerColumns],['humanization',humanPane],['recoil',recoilPane]])pane.style.display=selected===id?'':'none';aimSubmenu.querySelectorAll('button').forEach(b=>{const active=b===button;b.setAttribute('aria-pressed',String(active));b.className=active?'primary-button':'secondary-button';});});
-$("#tiger-controls").prepend(aimSubmenu);$("#tiger-controls").append(humanPane,recoilPane);
+aimSubmenu.innerHTML='<button type="button" class="primary-button" data-aim-subtab="general" aria-pressed="true">Aim settings</button><button type="button" class="secondary-button" data-aim-subtab="humanization" aria-pressed="false">Humanization</button><button type="button" class="secondary-button" data-aim-subtab="recoil" aria-pressed="false">Recoil Dynamics</button><button type="button" class="secondary-button" data-aim-subtab="click" aria-pressed="false">Click Management</button>';
+aimSubmenu.querySelectorAll('button').forEach(button=>button.onclick=()=>{const selected=button.dataset.aimSubtab;for(const [id,pane] of [['general',tigerColumns],['humanization',humanPane],['recoil',recoilPane],['click',clickPane]])pane.style.display=selected===id?'':'none';aimSubmenu.querySelectorAll('button').forEach(b=>{const active=b===button;b.setAttribute('aria-pressed',String(active));b.className=active?'primary-button':'secondary-button';});});
+$("#tiger-controls").prepend(aimSubmenu);$("#tiger-controls").append(humanPane,recoilPane,clickPane);
 // Controls with no engine implementation must not pretend to work.
 
 
@@ -197,7 +226,7 @@ for(const [master,children] of [
  ["heads.rainbow",["heads.speed"]],["heads.filled",["heads.fillOpacity"]],
  ["detection.tracking",["detection.predictionMs"]],
  ["tiger.secondaryFovEnabled",["tiger.secondaryFovRadius"]],
- ["tiger.strafeCompensation",["tiger.strafeIntensity"]],
+ ["tiger.strafeCompensation",["tiger.strafeIntensity","tiger.strafeInverted"]],
  ["tiger.innerBoxEnabled",["tiger.innerBoxWidthPct","tiger.innerBoxDebug"]],
  ["tiger.yOffsetPctEnabled",["tiger.yOffsetPct"]],
  ["tiger.targetHead",["tiger.headHeightPct"]],
@@ -206,7 +235,7 @@ for(const [master,children] of [
  if(master==="boxes.rainbow")nodes.unshift($(".rainbow-strip"));
  disclosure(master,nodes);
 }
-for(const section of $$("#aim-humanization .kush-card,#aim-recoil .kush-card")){
+for(const section of $$("#aim-humanization .kush-card,#aim-recoil .kush-card,#aim-click .kush-card")){
  const master=section.querySelector(".kush-toggle-row");
  if(!master)continue;
  const heading=section.querySelector(".kush-card-header");
@@ -230,10 +259,21 @@ for(const section of $$("#aim-humanization .kush-card,#aim-recoil .kush-card")){
  }
 }
 function syncDisclosures(){
- for(const [input,body] of disclosures)body.hidden=!get(settings,input.dataset.setting);
+ for(const [input,body] of disclosures){
+  const headSelection=input.dataset.setting==="tiger.targetHead"&&autoHeadClasses.includes(settings?.tiger.aimClassFilter);
+  body.hidden=!get(settings,input.dataset.setting)&&!headSelection;
+ }
 }
 const keybindCapture=NoLimitKeybinds.install({root:document,available:()=>connected,
- save:(path,value)=>{const patch={};put(patch,path,value);queue(patch);renderControls();}});
+ save:(path,value,append)=>{
+  if(append){
+   const keys=(get(settings,path)||'').split('|').filter(Boolean);
+   if(keys.includes(value))return;
+   if(keys.length===4){toast('Each binding supports up to four keys.',true);return;}
+   value=[...keys,value].join('|');
+  }
+  const patch={};put(patch,path,value);queue(patch);renderControls();
+ }});
 let makcuState={connected:false,port:""},makcuTesting=false;
 let catalogEntries=[],catalogTime=0,catalogError="",workshopKey="",makcuTime=0;
 let settings=null,token="",connected=false,pending={},saving=false,savePromise=null,saveTimer=0,toastTimer=0,knownMonitors="",knownInstance="",latestTelemetry={},revision=0,appliedRevision=0;
@@ -242,12 +282,15 @@ function get(obj,path){return path.split(".").reduce((o,k)=>o?.[k],obj);}
 function put(obj,path,value){const parts=path.split(".");let o=obj;for(const p of parts.slice(0,-1))o=o[p]??=( {} );o[parts.at(-1)]=value;}
 function merge(target,patch){for(const [key,value] of Object.entries(patch)){if(value&&typeof value==="object"&&!Array.isArray(value))merge(target[key]??=( {} ),value);else target[key]=value;}return target;}
 function toast(message,error=false){const el=$("#toast");el.textContent=message;el.classList.toggle("error",error);el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,4200);}
+let connectionInitialized=false;
 function connection(ok){
- if(connected!==ok)workshopKey="";
+ if(connectionInitialized&&connected===ok)return;
+ connectionInitialized=true;
+ workshopKey="";
  connected=ok;$("#connection").classList.toggle("online",ok);$("#connection").classList.toggle("offline",!ok);
  $("#connection span").textContent=ok?"Overlay connected":"Overlay disconnected";$("#side-dot").classList.toggle("online",ok);
  $("#side-connection").textContent=ok?"Engine online":"Engine offline";
- $$("[data-setting], [data-preset], [data-color], .keybind-capture, .keybind-clear, .keybind-mouse-choice, #makcu-self-test, #makcu-refresh, #makcu-port, #apply-model, #apply-media, #screen-source, #reload, #quit, #model-file, #media-file, #balanced-defaults").forEach(el=>el.disabled=!ok||el.hasAttribute("data-unavailable")||(el.id==="makcu-self-test"&&makcuTesting));
+ $$("[data-setting], [data-preset], [data-color], .keybind-capture, .keybind-add, .keybind-clear, .keybind-mouse-choice, #makcu-self-test, #makcu-refresh, #makcu-port, #apply-model, #apply-media, #screen-source, #reload, #quit, #model-file, #media-file, #balanced-defaults").forEach(el=>el.disabled=!ok||el.hasAttribute("data-unavailable")||(el.id==="makcu-self-test"&&makcuTesting));
  if(!ok){$$(".model-entry button").forEach(el=>el.disabled=true);keybindCapture.cancel();$("#save-status").textContent="Application offline";}
  updateLabels(); // Preserve setting-specific disabled states after each connection poll.
 }
@@ -273,11 +316,15 @@ function updateLabels(){
  $$('input[type="range"][data-setting]').forEach(el=>{const v=Number(get(settings,el.dataset.setting));el.style.setProperty("--progress",((v-Number(el.min))/(Number(el.max)-Number(el.min))*100)+"%");});
  $('[data-setting="tiger.yOffsetPct"]').disabled=!connected||!settings.tiger.yOffsetPctEnabled;
  $('[data-setting="tiger.aimBoundary"]').disabled=!connected||settings.tiger.yOffsetPctEnabled;
- $('[data-setting="tiger.headHeightPct"]').disabled=!connected||!settings.tiger.targetHead;
+ $('[data-setting="tiger.headHeightPct"]').disabled=!connected||!(settings.tiger.targetHead||autoHeadClasses.includes(settings.tiger.aimClassFilter));
  $('[data-setting="tiger.humanizationRampMs"]').disabled=!connected||!settings.tiger.humanizationEnabled;
+ $('[data-setting="tiger.rampExponent"]').disabled=!connected||!settings.tiger.humanizationEnabled||!settings.tiger.humanizationRampMs;
  for(const [toggle,values] of [['bezierEnabled',['bezierCurvature','bezierDurationMs']],['tremorEnabled',['tremorAmplitudePx','tremorFrequencyHz']],['motionSmoothingEnabled',['motionSmoothingMs']],['transitionsEnabled',['transitionMs']]])for(const key of values)$('[data-setting="tiger.'+key+'"]').disabled=!connected||!settings.tiger[toggle];
  $('[data-setting="tiger.secondaryFovRadius"]').disabled=!connected||!settings.tiger.secondaryFovEnabled;
  for(const key of ['recoilVerticalSpeed','recoilLeftLimit','recoilRightLimit','recoilLateralHz','recoilSmoothingMs','recoilHumanization','recoilAccelerationMs','recoilDelayMs'])$('[data-setting="tiger.'+key+'"]').disabled=!connected||!settings.tiger.recoilEnabled;
+ for(const key of ['clickTarget','clickButton','clickTapOnEntry','clickAimAssist','clickCenterOnly','clickDelayMs','clickDelayVariationMs'])$('[data-setting="tiger.'+key+'"]').disabled=!connected||!settings.tiger.clickManagementEnabled;
+ $('[data-setting="tiger.clickCenterPercent"]').disabled=!connected||!settings.tiger.clickManagementEnabled||!settings.tiger.clickCenterOnly;
+ for(const key of ['aimTolerance','aimToleranceHead','innerBoxEnabled','innerBoxWidthPct','innerBoxDebug'])$('[data-setting="tiger.'+key+'"]').disabled=!connected||settings.tiger.preciseLock;
  $("#style-caption").textContent=settings.boxes.style==="corners"?"Corner box":"Full rectangle";
  $("#style-width").textContent=settings.boxes.width+" px";
  $("#makcu-self-test").disabled=!connected||makcuTesting;
@@ -334,6 +381,12 @@ $$("[data-tab]").forEach(el=>el.addEventListener("click",()=>{
 $("#apply-model").addEventListener("click",()=>queue({model:{path:$("#model-path").value.trim()}}));
 $("#apply-media").addEventListener("click",()=>{const path=$("#media-path").value.trim();if(!path)return toast("Choose a local file.",true);queue({capture:{mode:"file",path}});});
 $("#screen-source").addEventListener("click",()=>queue({capture:{mode:"screen"}}));
+$("#open-training-studio")?.addEventListener("click",async event=>{
+ const button=event.currentTarget;button.disabled=true;
+ try{await request("/api/studio/open",{method:"POST",body:{}});toast("Opening Training Studio…");}
+ catch(e){toast(e.message,true);}
+ finally{button.disabled=false;}
+});
 $("#reload").addEventListener("click",async()=>{try{await flush();await request("/api/action",{method:"POST",body:{action:"reload"}});toast("Reload requested.");}catch(e){toast(e.message,true);}});
 $("#quit").addEventListener("click",async()=>{try{await request("/api/action",{method:"POST",body:{action:"quit"}});toast("Closing the overlay.");}catch(e){toast(e.message,true);}});
 async function uploadFile(input,model){
@@ -392,6 +445,8 @@ function metrics(t){
  // Aim telemetry
  const phases=["—","Reaction","Flick","Correction","Tracking","Locked"];
  const dot=$("#tiger-status-dot");
+ const clickMessages={idle:'Waiting for the overlay to be active',disabled:'Disabled','display-inactive':'Focus an app on the captured display','output-held':'Release the physical output button','device-disconnected':'Waiting for MAKCU','write-failed':'MAKCU write failed','release-pending':'Waiting to release the button','no-head-class':'The active model has no selected head class','waiting-detection':'Waiting for a fresh detection','outside-box':'Reticle outside the selected box',delay:'Waiting for the configured delay',pressed:'Button held','waiting-reentry':'Button available for manual clicks'};
+ stat("#click-status",`${(t.clickStatus==='outside-center'?'Reticle outside the center zone':clickMessages[t.clickStatus])||'Waiting for engine'} · ${t.tigerShotsFired??0} presses sent`);
  if(makcuTesting||t.aimPaused){dot.className="status-indicator";$("#tiger-status-text").textContent="Paused · MAKCU test";}
  else if(!settings?.tiger.enabled){dot.className="status-indicator";$("#tiger-status-text").textContent="Disabled";}
  else if(settings.tiger.mouseMethod===1&&!makcuState.connected){dot.className="status-indicator";$("#tiger-status-text").textContent="Waiting for MAKCU connection";}
@@ -399,6 +454,12 @@ function metrics(t){
  else if(!settings.tiger.aimKeybind&&!settings.tiger.secondAimKeybind){dot.className="status-indicator";$("#tiger-status-text").textContent="Assign a keybind";}
  else if(t.tigerActive){dot.className="status-indicator active";$("#tiger-status-text").textContent="Active · tracking target";}
  else if(t.tigerTargetX>=0){dot.className="status-indicator tracking";$("#tiger-status-text").textContent="Target detected";}
+ else if(t.aimStatus&&t.aimStatus!=="waiting-keybind"){
+  dot.className="status-indicator";
+  $("#tiger-status-text").textContent=({"device-disconnected":"Waiting for MAKCU connection","write-failed":"MAKCU write failed",
+   "waiting-detection":"Keybind held · no detections","stale-detection":"Keybind held · detections too old",
+   "waiting-target":"Keybind held · waiting for a confirmed target in the FOV"})[t.aimStatus]||"Waiting for target";
+ }
  else{dot.className="status-indicator";$("#tiger-status-text").textContent="Waiting for keybind";}
  $("#tiger-phase").textContent=phases[t.tigerAimPhase]||phases[0];
  $("#tiger-shots").textContent="AimBuddy";
@@ -407,7 +468,26 @@ function metrics(t){
  stat("#inferred-count",(t.inferred??0).toLocaleString("en-US"));stat("#dropped-count",(t.dropped??0).toLocaleString("en-US"));
  if(Number.isFinite(t.renderFps)){history.push(t.renderFps);if(history.length>40)history.shift();const max=Math.max(60,...history);$("#fps-line").setAttribute("points",history.map((v,i)=>(i/39*130).toFixed(1)+","+(28-v/max*24).toFixed(1)).join(" "));}
 }
-let polling=false, renderedRevision=-1;
+let polling=false, renderedRevision=-1, knownClasses="", autoHeadClasses=[];
+function renderClassOptions(telemetry){
+ const names=telemetry.classNames??[],count=telemetry.classCount||0;
+ autoHeadClasses=telemetry.headClasses??[];
+ const key=JSON.stringify([count,names,autoHeadClasses]);
+ if(key===knownClasses)return false;
+ knownClasses=key;
+ const entries=Array.from({length:count||2},(_,i)=>[i,names[i]?`${i} · ${names[i]}`:`Class ${i}`]);
+ const automatic=autoHeadClasses.length?`Auto (${autoHeadClasses.map(i=>names[i]||i).join(", ")})`:"Auto (model labels)";
+ const aimOptions=[[-1,"All classes"]];
+ if(names.some(name=>name.startsWith("ct_")))aimOptions.push([-2,"Counter-Terrorists"]);
+ if(names.some(name=>name.startsWith("t_")))aimOptions.push([-3,"Terrorists"]);
+ for(const [path,defaults] of [["heads.classId",[[-2,automatic],[-1,"Unassigned"]]],["boxes.classId",[[-1,"All non-head classes"]]],["detection.classFilter",[[-1,"All classes"]]],["tiger.aimClassFilter",aimOptions]]){
+  const available=path==="tiger.aimClassFilter"?entries.filter(([i])=>names[i]?.toLowerCase()!=="none"):entries;
+  $(`select[data-setting="${path}"]`).replaceChildren(...[...defaults,...available].map(([value,label])=>{
+   const option=document.createElement("option");option.value=value;option.textContent=label;return option;
+  }));
+ }
+ return true;
+}
 async function poll(){
  if(polling)return;polling=true;
  let stateReached=false;
@@ -418,11 +498,21 @@ async function poll(){
   const key=JSON.stringify(data.monitors);
   if(key!==knownMonitors){knownMonitors=key;$("#monitor").replaceChildren(...data.monitors.map((name,index)=>{const option=document.createElement("option");option.value=index;option.textContent=name.replace(/^Écran /,"Display ").replace(/^Ecran /,"Display ");return option;}));}
   const fresh=data.revision>=revision;revision=Math.max(revision,data.revision);appliedRevision=data.appliedRevision;
-  if(fresh&&!saving&&!Object.keys(pending).length&&renderedRevision!==data.revision){settings=data.settings;renderedRevision=data.revision;renderControls();}
+  const classesChanged=renderClassOptions(data.telemetry);
+  if(fresh&&!saving&&!Object.keys(pending).length&&(renderedRevision!==data.revision||classesChanged)){settings=data.settings;renderedRevision=data.revision;renderControls();}
   if(Date.now()-catalogTime>2000){catalogTime=Date.now();try{const c=await request("/api/models");catalogEntries=c.models;catalogError="";}catch(e){catalogError="Model catalog error. "+e.message;}}
   if(Date.now()-makcuTime>2000&&!makcuTesting){makcuTime=Date.now();await refreshMakcuUI();}
   metrics(data.telemetry);
-  const error=data.telemetry.error?"The engine reported an error. Check the local log for details.":data.warning?"Some saved settings could not be loaded. Check the local log.":catalogError;
+  const visibility=$("#stream-visibility-status");
+  const visibilityMessage={
+   private:"Private mode active in Windows.",
+   shared:"Sharing enabled. Display capture can include the overlay and its graphics.",
+   hidden:"Windows could not enable private mode. The overlay is hidden from the display.",
+   share_error:"Windows could not enable sharing. Check your capture preview.",
+   pending:"Waiting for Windows…"
+  }[data.telemetry.streamVisibility]||"Waiting for Windows…";
+  if(visibility&&visibility.textContent!==visibilityMessage)visibility.textContent=visibilityMessage;
+  const error=data.telemetry.captureWarning||(data.telemetry.error?"The engine reported an error. Check the local log for details.":data.warning?"Some saved settings could not be loaded. Check the local log.":catalogError);
   $("#error-banner").hidden=!error;$("#error-banner").textContent=error;
   $("#save-status").textContent=error?"Check engine":saving||Object.keys(pending).length||revision!==appliedRevision?"Applying…":"Settings saved";
  }catch(e){if(!stateReached){connection(false);token="";$("#save-status").textContent="Start NoLimit.exe to reconnect";}else console.error("poll: local render error",e);}
@@ -451,7 +541,7 @@ function preview(ms){
  $("#preview-full").style.display=b.style==="full"?"":"none";$("#preview-corners").style.display=b.style==="corners"?"":"none";
  for(const el of [$("#preview-full"),$("#preview-corners")]){el.setAttribute("stroke",bc);el.setAttribute("stroke-width",b.width);}
  $("#preview-fill").setAttribute("fill",bc);$("#preview-fill").style.opacity=b.filled?b.fillOpacity:0;
- $("#preview-head").style.display=h.enabled&&h.classId>=0&&previewLayer!=="fov"?"":"none";$("#preview-head").setAttribute("stroke",hc);$("#preview-head").setAttribute("stroke-width",h.width);$("#preview-head").style.opacity=h.opacity;$("#preview-head").setAttribute("stroke-dasharray",h.style==="corners"?"13 28 26 29 26 28 26 29 13":"");$("#preview-head").setAttribute("fill",h.filled?hc:"none");$("#preview-head").setAttribute("fill-opacity",h.fillOpacity);
+ $("#preview-head").style.display=h.enabled&&(h.classId>=0||(h.classId===-2&&autoHeadClasses.length))&&previewLayer!=="fov"?"":"none";$("#preview-head").setAttribute("stroke",hc);$("#preview-head").setAttribute("stroke-width",h.width);$("#preview-head").style.opacity=h.opacity;$("#preview-head").setAttribute("stroke-dasharray",h.style==="corners"?"13 28 26 29 26 28 26 29 13":"");$("#preview-head").setAttribute("fill",h.filled?hc:"none");$("#preview-head").setAttribute("fill-opacity",h.fillOpacity);
  $("#preview-fps").style.color=settings.hud.color;$("#preview-fps").style.display=settings.hud.fps?"":"none";
 }
 const previewScene=$(".preview-scene"), adsButton=$("#preview-ads");
@@ -468,7 +558,7 @@ $$("[data-preview-layer]").forEach(button=>button.addEventListener("click",()=>s
 let previewVisible=true, previewFrame=0, lastPreviewFrame=0;
 function syncPreviewAnimation(){
  const b=settings?.boxes,h=settings?.heads;
- const animated=(b?.enabled&&b.rainbow)||(h?.enabled&&h.classId>=0&&h.rainbow);
+ const animated=(b?.enabled&&b.rainbow)||(h?.enabled&&(h.classId>=0||(h.classId===-2&&autoHeadClasses.length))&&h.rainbow);
  const run=previewVisible&&!document.hidden&&document.documentElement.dataset.effects!=="off"&&previewLayer!=="fov"&&animated;
  if(run&&!previewFrame)previewFrame=requestAnimationFrame(animate);
  if(!run&&previewFrame){cancelAnimationFrame(previewFrame);previewFrame=0;}
@@ -512,21 +602,27 @@ $$("[data-visual-section]").forEach((button,index)=>button.addEventListener("cli
  heading.tabIndex=-1;heading.focus({preventScroll:true});
  selectPreview(index===2?"fov":"boxes");
 }));
-connection(false);poll();setInterval(()=>{if(!document.hidden)poll();},400);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)poll();});
+connection(false);
+window.startNoLimitPanel(()=>{
+ const refresh=()=>{if(!document.hidden)poll();};
+ poll();
+ const timer=setInterval(refresh,400);
+ document.addEventListener("visibilitychange",refresh);
+ return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};
+});
 
 async function refreshMakcuUI(){
  try{
   const data=await request("/api/makcu");makcuState=data;
   const selected=settings?.tiger.makcuPort||$("#makcu-port").value;
-  const options=[new Option("COM3 · default port","COM3")];
-  for(const port of data.ports)if(port.port!=="COM3")options.push(new Option(port.port+" · "+(port.label||"Serial port"),port.port));
+  const options=[new Option("Auto · Toolkit virtual port","Auto")];
+  for(const port of data.ports)options.push(new Option(port.port+" · "+(port.toolkitForwarding?"Toolkit virtual port":port.label||"Serial port"),port.port));
   if(!options.some(o=>o.value===selected))options.push(new Option(selected+" · saved",selected));
   if(document.activeElement!==$("#makcu-port")){
    $("#makcu-port").replaceChildren(...options);
-   $("#makcu-port").value=options.some(o=>o.value===selected)?selected:"COM3";
+   $("#makcu-port").value=options.some(o=>o.value===selected)?selected:"Auto";
   }
-  $("#makcu-status").textContent=data.connected?"MAKCU connected on "+data.port+" · "+data.baud.toLocaleString("en-US")+" baud":"Connect the USB control cable or select the correct COM port. Connection is automatic.";
+  $("#makcu-status").textContent=data.connected?"MAKCU connected on "+data.port+" · "+data.baud.toLocaleString("en-US")+" baud":selected==="Auto"?"Waiting for a single Toolkit virtual port. For direct USB, select the port manually.":"Waiting for the selected serial port.";
  }catch(e){$("#makcu-status").textContent=e.message;}
 }
 $("#makcu-port").addEventListener("change",()=>queue({tiger:{makcuPort:$("#makcu-port").value}}));

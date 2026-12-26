@@ -4,6 +4,8 @@ namespace nolimit::renderer {
 namespace {
 constexpr wchar_t class_name[] = L"NoLimit.NativeWindow";
 constexpr int edit_hotkey = 1, quit_hotkey = 2;
+constexpr UINT_PTR topmost_timer = 1;
+constexpr UINT topmost_interval_ms = 500;
 constexpr LONG_PTR windowed_style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
 void set_style(HWND window, int index, LONG_PTR value) {
     SetLastError(0);
@@ -38,7 +40,10 @@ Window::Window(const int width, const int height, const WindowMode mode) {
 }
 Window::~Window() {
     disable_hotkeys();
-    if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
+    if (hwnd_ && IsWindow(hwnd_)) {
+        if (topmost_timer_) KillTimer(hwnd_, topmost_timer);
+        DestroyWindow(hwnd_);
+    }
     UnregisterClassW(class_name, instance_);
 }
 void Window::enable_hotkeys() {
@@ -65,12 +70,53 @@ void Window::set_monitor(HMONITOR monitor) {
 }
 void Window::fit_monitor() {
     MONITORINFO monitor{}; monitor.cbSize=sizeof(monitor);
-    if (!GetMonitorInfoW(monitor_ ? monitor_ : MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor))
-        throw std::runtime_error("GetMonitorInfoW failed");
+    // A hot-unplugged display invalidates the selected handle. Fall back to
+    // the nearest monitor instead of terminating the overlay.
+    HMONITOR target=monitor_;
+    if (!target || !GetMonitorInfoW(target, &monitor)) {
+        target=MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+        if (!target || !GetMonitorInfoW(target, &monitor)) {
+            target=MonitorFromPoint(POINT{0,0}, MONITOR_DEFAULTTOPRIMARY);
+            if (!target || !GetMonitorInfoW(target, &monitor))
+                throw std::runtime_error("GetMonitorInfoW failed");
+        }
+        monitor_=target;
+    }
     const auto& r=monitor.rcMonitor;
-    if (!SetWindowPos(hwnd_, HWND_TOPMOST, r.left, r.top, r.right-r.left, r.bottom-r.top,
+    const auto z_order=overlay() && always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST;
+    if (!SetWindowPos(hwnd_, z_order, r.left, r.top, r.right-r.left, r.bottom-r.top,
                       SWP_FRAMECHANGED | SWP_NOACTIVATE))
         throw std::runtime_error("Cannot fit overlay to monitor");
+}
+void Window::assert_topmost() {
+    // Periodic best-effort reassertion: another topmost window can be placed
+    // above the overlay after Alt+Tab or a foreground application switch.
+    if (!hwnd_ || !overlay() || !always_on_top_ || !IsWindowVisible(hwnd_)) return;
+    if ((GetWindowLongPtrW(hwnd_, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+        !GetWindow(hwnd_, GW_HWNDPREV)) return;
+    SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+void Window::update_topmost_timer() {
+    const bool active=hwnd_ && overlay() && always_on_top_;
+    if (active && !topmost_timer_)
+        topmost_timer_=SetTimer(hwnd_, topmost_timer, topmost_interval_ms, nullptr);
+    else if (!active && topmost_timer_) {
+        KillTimer(hwnd_, topmost_timer_);
+        topmost_timer_=0;
+    }
+}
+void Window::set_always_on_top(const bool enabled) {
+    if (always_on_top_ == enabled) {
+        update_topmost_timer();
+        return;
+    }
+    always_on_top_=enabled;
+    update_topmost_timer();
+    if (!hwnd_ || !overlay()) return;
+    if (!SetWindowPos(hwnd_, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+        throw std::runtime_error("Cannot update overlay topmost mode");
 }
 void Window::set_mode(const WindowMode mode) {
     if (mode == mode_) return;
@@ -81,9 +127,11 @@ void Window::set_mode(const WindowMode mode) {
         set_style(hwnd_, GWL_STYLE, WS_POPUP);
         set_click_through(true);
         fit_monitor();
+        update_topmost_timer();
     } else {
         disable_hotkeys();
         mode_=mode;
+        update_topmost_timer();
         set_click_through(false);
         set_style(hwnd_, GWL_STYLE, windowed_style);
         const auto& r=windowed_bounds_;
@@ -104,14 +152,16 @@ void Window::set_click_through(const bool enabled) {
     set_style(hwnd_, GWL_EXSTYLE, style);
     if (overlay() && !SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA))
         throw std::runtime_error("SetLayeredWindowAttributes failed");
-    if (!SetWindowPos(hwnd_, overlay() ? HWND_TOPMOST : nullptr, 0, 0, 0, 0,
-                      SWP_NOMOVE | SWP_NOSIZE | (overlay() ? 0 : SWP_NOZORDER) | SWP_FRAMECHANGED | SWP_NOACTIVATE))
+    const auto z_order=overlay() ? (always_on_top_ ? HWND_TOPMOST : HWND_NOTOPMOST) : HWND_NOTOPMOST;
+    const auto z_flags=overlay() ? 0 : SWP_NOZORDER;
+    if (!SetWindowPos(hwnd_, z_order, 0, 0, 0, 0,
+                      SWP_NOMOVE | SWP_NOSIZE | z_flags | SWP_FRAMECHANGED | SWP_NOACTIVATE))
         throw std::runtime_error("Cannot update overlay input mode");
     click_through_=value;
 }
 void Window::show() const {
     ShowWindow(hwnd_, click_through_ ? SW_SHOWNOACTIVATE : SW_SHOW);
-    if (overlay() && !SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+    if (overlay() && always_on_top_ && !SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
         throw std::runtime_error("Cannot keep overlay above windows");
 }
@@ -138,10 +188,14 @@ LRESULT CALLBACK Window::procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if(msg==WM_INPUT_DEVICE_CHANGE || msg==WM_DESTROY){input::raw_down.fill(false);input::raw_time.fill(0);}
     // Exceptions must never escape the Win32 callback.
     try {
-        if (self && self->overlay() && msg == WM_WINDOWPOSCHANGING) {
+        if (self && self->overlay() && self->always_on_top_ && msg == WM_WINDOWPOSCHANGING) {
             auto* position=reinterpret_cast<WINDOWPOS*>(lp);
             position->hwndInsertAfter=HWND_TOPMOST;
             position->flags &= ~SWP_NOZORDER;
+        }
+        if (self && msg == WM_TIMER && wp == topmost_timer) {
+            self->assert_topmost();
+            return 0;
         }
         if (self && msg == WM_HOTKEY) {
             if (wp == quit_hotkey) { PostQuitMessage(0); return 0; }
@@ -154,8 +208,10 @@ LRESULT CALLBACK Window::procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             self->set_mode(self->overlay() ? WindowMode::windowed : WindowMode::overlay);
             return 0;
         }
-        if (self && msg == WM_DISPLAYCHANGE && self->overlay()) {
-            self->fit_monitor(); return 0;
+        if (self && msg == WM_DISPLAYCHANGE) {
+            self->display_changed_=true;
+            if (self->overlay()) self->fit_monitor();
+            return 0;
         }
         if (self && self->handler_ && self->handler_(hwnd, msg, wp, lp)) return 1;
         switch (msg) {

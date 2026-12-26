@@ -24,6 +24,11 @@ bool valid(const AimSettings& s) {
            s.bezier_duration_ms <= 300 && s.motion_smoothing_ms >= 0 &&
            s.motion_smoothing_ms <= 12 && s.transition_ms >= 10 && s.transition_ms <= 120 &&
            s.humanization_ramp_ms >= 0 && s.humanization_ramp_ms <= 120 && s.head_height_pct >= 0 &&
+           s.speed_ceiling >= 800 && s.speed_ceiling <= 12800 &&
+           s.response_pct >= 25 && s.response_pct <= 250 &&
+           s.travel_pct >= 25 && s.travel_pct <= 250 &&
+           s.pacing_pct >= 25 && s.pacing_pct <= 300 &&
+           s.ramp_exponent >= 25 && s.ramp_exponent <= 300 &&
            s.head_height_pct <= 100 &&
            (!s.y_offset_pct_enabled || (s.y_offset_pct >= 0 && s.y_offset_pct <= 100));
 }
@@ -39,14 +44,23 @@ aimbuddy::AimSettings translate(const AimSettings& s) {
     out.lockLossSeconds = s.sticky_aim ? std::clamp(s.sticky_grace / 1000.F, .05F, .3F) : .15F;
     out.deadzoneMinPx =
         std::max(2.F, static_cast<float>(s.target_head ? s.aim_tolerance_head : s.aim_tolerance));
-    out.maxFingerSpeedPxS = 800.F + 2400.F * s.flick_speed / 100.F;
+    out.maxFingerSpeedPxS = 800.F + (s.speed_ceiling - 800.F) * s.flick_speed / 100.F;
+    out.travelScale = s.travel_pct / 100.F;
+    out.pacingScale = s.pacing_pct / 100.F;
+    out.rampExponent = s.ramp_exponent / 100.F;
+    out.responseSpeedScale = (.30F + .70F * s.flick_speed / 100.F) * (s.response_pct / 100.F);
+    out.preciseLock = s.precise_lock;
+    out.preferReticleTarget = s.prefer_reticle_target && s.detection_area != 2;
+    out.keepTargetIdentity = s.sticky_aim;
+    out.allowReticleTransfer = s.detection_area == 0;
+    out.fastHandoff = s.fast_handoff;
     out.anchorX = out.anchorY = 0;
     out.recordMotion = false;
     out.guardNearLanding = true;
     out.acquisitionRampMs = static_cast<float>(s.humanization_ramp_ms);
     out.acquisitionSpeedScale =
         s.humanization_enabled ? humanization::acquisition_speed_scale : nullptr;
-    out.innerBoxWidthFraction = s.inner_box_enabled ? std::clamp(s.inner_box_width_pct, 10, 100) / 100.F : 1.F;
+    out.innerBoxWidthFraction = s.inner_box_enabled && !s.precise_lock ? std::clamp(s.inner_box_width_pct, 10, 100) / 100.F : 1.F;
     out.bodyHeightFraction = s.y_offset_pct_enabled ? s.y_offset_pct / 100.F : -1.F;
     out.headHeightFraction = s.head_height_pct / 100.F;
     // Virtual touch coordinates only: TouchDown/Up never become mouse clicks.
@@ -63,7 +77,7 @@ struct AimController::Impl {
     std::array<aimbuddy::TrackView, aimbuddy::kMaxTracks> views{};
     TargetSelection selected;
     double point_x{-1}, point_y{-1}, residual_x{}, residual_y{}, last_step_ms{-1};
-    std::int64_t last_capture{};
+    std::int64_t last_capture{}, missing_since{};
     std::uint64_t sequence{};
     int width{}, height{}, head{-2}, phase{};
     float camera_gain{};
@@ -82,7 +96,7 @@ struct AimController::Impl {
         point_x = point_y = -1;
         residual_x = residual_y = 0;
         last_step_ms = -1;
-        last_capture = 0;
+        last_capture = missing_since = 0;
         sequence = 0;
         width = height = 0;
         head = -2;
@@ -144,18 +158,42 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
         return {};
     }
     const auto now = ns(now_ms);
-    const auto captured = batch.captured == Clock::time_point{}
+    const bool acquisition_missing = s.finish_brief_acquisition && !batch.count;
+    if (acquisition_missing && !p.missing_since)
+        p.missing_since = now;
+    else if (!acquisition_missing)
+        p.missing_since = 0;
+    const bool continue_acquisition = acquisition_missing && p.has_frame && p.touching &&
+                                      p.phase == 2 && now - p.missing_since < ns(75);
+    if (acquisition_missing && !continue_acquisition && batch.captured == Clock::time_point{}) {
+        reset();
+        return {};
+    }
+    const auto captured = continue_acquisition ? p.last_capture : batch.captured == Clock::time_point{}
                               ? now
                               : std::chrono::duration_cast<std::chrono::nanoseconds>(
                                     batch.captured.time_since_epoch())
                                     .count();
-    if ((batch.captured == Clock::time_point{} && !batch.count) || captured > now + 1000000 ||
-        now - captured > 150000000) {
+    if ((!continue_acquisition && batch.captured == Clock::time_point{} && !batch.count) || captured > now + 1000000) {
         reset();
+        return {};
+    }
+    if(now - captured > 150000000) {
+        // Expiration stops output immediately. A short gap must preserve
+        // confirmations so a slow detector can acquire across several frames.
+        if(now - captured > 250000000)reset();
+        else {
+            p.selected={};
+            p.active=false;
+            p.phase=0;
+            p.point_x=p.point_y=-1;
+            p.residual_x=p.residual_y=0;
+        }
         return {};
     }
     p.config = translate(s);
     p.effects.settings = s;
+    if(s.precise_lock)p.effects.settings.tremor_enabled=false;
     p.config.motionShapeContext = &p.effects;
     if (s.humanization_enabled || s.bezier_enabled || s.tremor_enabled ||
         s.motion_smoothing_enabled || s.transitions_enabled)
@@ -186,12 +224,13 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
     const bool strafe_input = s.strafe_compensation && s.strafe_intensity > 0 &&
                               strafe_scene_direction != 0;
     if (strafe_input || p.strafe_input_active) {
-        p.motion.setStrafeInput(strafe_input ? strafe_scene_direction : 0, diagonal,
+        const int direction = s.strafe_inverted ? -strafe_scene_direction : strafe_scene_direction;
+        p.motion.setStrafeInput(strafe_input ? direction : 0, diagonal,
                                 strafe_input ? s.strafe_intensity : 0.F, now);
     }
     p.strafe_input_active = strafe_input;
     aimbuddy::ModelProfile profile;
-    if (!p.has_frame || captured != p.last_capture || batch.sequence != p.sequence) {
+    if (!continue_acquisition && (!p.has_frame || captured != p.last_capture || batch.sequence != p.sequence)) {
         if (p.has_frame && captured < p.last_capture)
             return {};
         int count = 0;
@@ -225,6 +264,8 @@ AimCommand AimController::step(const DetectionBatch& batch, const AimSettings& s
         } else
             p.motion.addMeasurement(from, captured, 0, 0, 0);
         p.tracker.update(p.detections.data(), count, captured, nullptr, now);
+        if(batch.sequence!=p.sequence || !p.has_frame)
+            p.control->noteObservation(captured);
         p.last_capture = captured;
         p.sequence = batch.sequence;
         p.has_frame = true;

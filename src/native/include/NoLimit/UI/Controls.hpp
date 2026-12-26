@@ -15,11 +15,13 @@ using TigerBotSettings = aiming::AimSettings;
 struct Controls {
     float confidence{.50F}, iou{.45F};
     bool show_fps{true};
+    bool always_on_top{true};
+    bool share_in_capture{};
     Color fps_color{1, 1, 0, 1};
     int class_filter{-1}, format{1};
     bool cpu{}, stretch{};
     int input_size{640}, capture_size{};
-    int monitor_index{}, hold_ms{40}, head_class{-1};
+    int monitor_index{}, hold_ms{40}, head_class{-2}, box_class{-1};
     bool tracking{true};
     int prediction_ms{40}, stale_ms{150};
     bool fov_enabled{};

@@ -144,7 +144,8 @@ void CameraMotion::setStrafeInput(int direction, bool diagonal, float intensity,
     if (strafeIntensity_ == 0) direction = 0;
     if (direction != strafeDirection_ || diagonal != strafeDiagonal_) {
         strafeSinceNs_ = nowNs;
-        strafeRate_ = 0;
+        strafeRate_ = strafeWeight_ = 0;
+        strafeLastSampleNs_ = 0;
         strafeSample_ = strafeConfirmed_ = false;
     }
     strafeDirection_ = direction;
@@ -166,13 +167,15 @@ bool CameraMotion::observeStrafe(int64_t fromNs, int64_t toNs, float dx, float d
             const float rate = std::clamp(lateral / (static_cast<float>(span) * 1e-9f),
                                           -kMaxMomentumPxS, kMaxMomentumPxS);
             strafeConfirmed_ = strafeSample_;
-            strafeRate_ = strafeSample_ ? (strafeRate_ + rate) * .5f : rate;
+            strafeRate_ = strafeWeight_ > 0 || strafeSample_ ? std::lerp(strafeRate_, rate, .35f) : rate;
+            if (strafeConfirmed_) strafeWeight_ = std::min(1.0f, strafeWeight_ + .25f);
+            strafeLastSampleNs_ = toNs;
             strafeSample_ = true;
             return strafeConfirmed_;
         }
     }
     strafeSample_ = strafeConfirmed_ = false;
-    strafeRate_ = 0;
+    strafeWeight_ = std::max(0.0f, strafeWeight_ - .25f);
     return false;
 }
 
@@ -308,11 +311,13 @@ void CameraMotion::shiftBetween(int64_t fromNs, int64_t toNs, float* dx, float* 
         float momentumX = 0.0f;
         float momentumY = 0.0f;
         playerMomentum(seenUntilNs, aheadFromNs, toNs, &momentumX, &momentumY);
-        if (strafeConfirmed_) {
+        if (strafeWeight_ > 0) {
             const auto endNs = std::min(toNs, seenUntilNs + kStrafeHorizonNs);
             const float seconds = static_cast<float>(std::max<int64_t>(0, endNs - aheadFromNs)) * 1e-9f;
+            const float sampleWeight = std::clamp(1.0f - static_cast<float>(
+                std::max<int64_t>(0, seenUntilNs - strafeLastSampleNs_)) / kStrafeMaxSampleNs, 0.0f, 1.0f);
             // Blend into the existing estimate rather than adding a second scene correction.
-            momentumX += strafeIntensity_ * (strafeRate_ * seconds - momentumX);
+            momentumX += strafeIntensity_ * strafeWeight_ * sampleWeight * (strafeRate_ * seconds - momentumX);
         }
         aheadX += momentumX;
         aheadY += momentumY;
@@ -366,7 +371,8 @@ void CameraMotion::clear() {
     measured_.clear();
     strafeDirection_ = 0;
     strafeDiagonal_ = strafeSample_ = strafeConfirmed_ = false;
-    strafeRate_ = strafeIntensity_ = 0;
+    strafeRate_ = strafeIntensity_ = strafeWeight_ = 0;
+    strafeLastSampleNs_ = 0;
     estimator_.reset();
     lastEstimateNs_ = 0;
 }

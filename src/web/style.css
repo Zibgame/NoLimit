@@ -44,12 +44,12 @@
 #tiger-controls input[type=range]{margin:6px 0 9px}
 #tiger-controls .kush-keybind-row{padding:18px 0;border-bottom:1px solid #232c36;display:flex;flex-direction:column;align-items:stretch;gap:10px}
 #tiger-controls .kush-keybind-row>label{font-size:12px;color:#c4d7e0;font-weight:500}
-#tiger-controls .kush-keybind{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;min-width:0}
+#tiger-controls .kush-keybind{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:7px;align-items:center;min-width:0}
 #tiger-controls .keybind-display{width:100%;min-width:0;max-width:none;text-align:left;font-family:inherit;font-size:12px;padding:11px 12px;color:#d3eefa;background:#0e1319;border:1px solid #313b46;border-radius:8px;cursor:pointer;text-overflow:ellipsis}
-#tiger-controls :is(.keybind-capture,.keybind-clear){padding:10px 12px;font-size:11px;border-radius:8px;border:1px solid #304052;background:#1d2937;color:#b4e8ff;white-space:nowrap}
+#tiger-controls :is(.keybind-capture,.keybind-add,.keybind-clear){padding:10px 12px;font-size:11px;border-radius:8px;border:1px solid #304052;background:#1d2937;color:#b4e8ff;white-space:nowrap}
 #tiger-controls .keybind-clear{background:#181f28;border-color:#2e3741;color:#a5bfca}
-#tiger-controls .keybind-capture:hover{background:#253950}
-#tiger-controls .keybind-capture[aria-pressed=true]{outline:2px solid #00d9ff;white-space:normal;max-width:155px;line-height:1.5}
+#tiger-controls :is(.keybind-capture,.keybind-add):hover{background:#253950}
+#tiger-controls :is(.keybind-capture,.keybind-add)[aria-pressed=true]{outline:2px solid #00d9ff;white-space:normal;max-width:155px;line-height:1.5}
 #tiger-controls .keybind-mouse-choice{grid-column:1/-1;width:100%;font-size:12px;padding:10px 32px 10px 12px}
 #tiger-controls .kush-hint{font-size:11px;color:#8da8b4;line-height:1.85;margin:14px 0;text-align:left}
 #tiger-controls .kush-makcu-section{margin-top:15px;padding-top:17px;border-top:1px solid #27303a}
@@ -84,7 +84,7 @@
  #tiger-controls .kush-select-row{align-items:stretch;flex-direction:column;gap:8px}
  #tiger-controls .kush-select-row select{width:100%;max-width:none}
  #tiger-controls .keybind-display{padding:10px;font-size:11px}
- #tiger-controls :is(.keybind-capture,.keybind-clear){padding:10px 9px}
+ #tiger-controls :is(.keybind-capture,.keybind-add,.keybind-clear){padding:10px 9px}
 }
 
 #tiger-controls #makcu-port{display:block;width:100%;font-size:12px;margin-top:8px}
@@ -261,3 +261,17 @@ input[type=range]::-webkit-slider-thumb{border-color:var(--cyan);border-radius:5
 .tracking-group h3{margin:0;color:var(--bright);font-size:13px;font-weight:650}
 #tiger-controls .tracking-group .kush-toggle-row{padding:10px 0}
 #tiger-controls .tracking-group .kush-hint{margin:8px 0;font-size:12px}
+#tiger-controls .tracking-group,.speed-lab{
+ border-radius:16px;border:1px solid #293e60;
+ background:linear-gradient(145deg,#132443,#0b1424 54%);
+}
+#tiger-controls .tracking-group h3{color:#accfff;font-size:14px;letter-spacing:-.02em}
+#tiger-controls .kush-card-header{background:linear-gradient(105deg,#19346b,#12243f 48%,#101b2c)}
+.speed-lab{margin-top:14px;overflow:hidden}
+.speed-lab summary{cursor:pointer;padding:15px 18px;font-size:14px;font-weight:650;color:#eff6ff}
+.speed-lab summary span{margin-left:10px;font-size:12px;font-weight:500;color:#bad7ff}
+.speed-lab summary:hover,.speed-lab[open] summary{background:linear-gradient(105deg,#2047fd,#2455be 45%,#142b57)}
+.speed-lab summary:focus-visible{outline:2px solid #71b9ff;outline-offset:-3px}
+.speed-lab .tracking-groups{padding:16px}
+.speed-lab .tracking-groups>div{min-width:0}
+.speed-lab .kush-hint{margin:7px 4px;line-height:1.5}

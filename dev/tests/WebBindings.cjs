@@ -38,6 +38,7 @@ async function stop(){
   browser=await chromium.launch({executablePath:process.env.NOLIMIT_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:1200}});page.setDefaultTimeout(10000);
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/state',async route=>{const response=await route.fetch();const body=await response.json();body.settings.tiger.enabled=true;await route.fulfill({json:body});});
   await page.goto(base);await page.locator('#connection.online').waitFor();
   await page.locator('[data-tab="tiger"]').click();
   assert.equal((await page.locator('[data-tab="tiger"] span').textContent()).startsWith('Aim'),true);
@@ -50,14 +51,15 @@ async function stop(){
   assert.equal(initial.detectionArea,1);assert.equal(initial.aimKeybind,'');assert.equal(initial.secondAimKeybind,'MouseRight');
   // Advertise enabled Aim only to the browser; the isolated native engine
   // remains disabled and the hardware endpoint is mocked (no mouse movement).
-  await page.route('**/api/state',async route=>{const response=await route.fetch();const body=await response.json();body.settings.tiger.enabled=true;await route.fulfill({json:body});});
   await page.route('**/api/makcu/test',route=>route.fulfill({json:{connected:true,port:'COM8',baud:4000000,movements:3}}));
   await page.waitForFunction(()=>document.querySelector('[data-setting="tiger.enabled"]').checked);
   assert.equal(await page.locator('#makcu-self-test').isEnabled(),true);
   await page.locator('#makcu-self-test').click();
-  await page.locator('#makcu-status').filter({hasText:'3 mouvements'}).waitFor();
+  await page.locator('#makcu-status').filter({hasText:'3 movements'}).waitFor();
   assert.equal((await state()).settings.tiger.enabled,false,'The test must not rewrite the activation setting');
   await page.unroute('**/api/state');await page.unroute('**/api/makcu/test');
+  await page.reload();await page.locator('#connection.online').waitFor();
+  await page.locator('[data-tab="tiger"]').click();
   await page.waitForFunction(()=>!document.querySelector('[data-setting="tiger.enabled"]').checked);
   const capture=key=>page.locator(`.keybind-capture[data-target="tiger.${key}"]`);
   await page.locator('.keybind-display[data-setting="tiger.aimKeybind"]').click();await page.keyboard.press('ControlRight');
@@ -85,6 +87,34 @@ async function stop(){
   await capture('aimKeybind').click();await capture('secondAimKeybind').click();await page.keyboard.press('k');
   await wait(s=>s.settings.tiger.secondAimKeybind==='KeyK');
   assert.equal((await state()).settings.tiger.aimKeybind,'');
+  await page.locator('.keybind-add[data-target="tiger.secondAimKeybind"]').click();
+  await page.keyboard.press('p');
+  await wait(s=>s.settings.tiger.secondAimKeybind==='KeyK|KeyP');
+  assert.equal(await page.locator('.keybind-display[data-setting="tiger.secondAimKeybind"]').inputValue(),'K / P');
+  await capture('secondAimKeybind').click();await page.keyboard.press('k');
+  await wait(s=>s.settings.tiger.secondAimKeybind==='KeyK');
+  await page.locator('[data-aim-subtab="click"]').click();
+  assert.equal(await page.locator('#aim-click').isVisible(),true);
+  assert.equal(await page.locator('[data-setting="tiger.clickManagementEnabled"]').isChecked(),false);
+  assert.equal(await page.locator('[data-setting="tiger.clickTapOnEntry"]').isChecked(),false);
+  assert.equal(await page.locator('[data-setting="tiger.clickAimAssist"]').isChecked(),false);
+  assert.equal(await page.locator('[data-setting="tiger.clickActivation"],[data-setting="tiger.clickHoldMs"]').count(),0);
+  assert.deepEqual(await page.locator('[data-setting="tiger.clickTarget"] option').allTextContents(),['Head or body','Body only','Head only']);
+  await page.locator('[data-aim-subtab="general"]').click();
+  await page.route('**/api/state',async route=>{
+   const response=await route.fetch();
+   const body=await response.json();
+   Object.assign(body.telemetry,{classCount:5,classNames:['none','ct_body','ct_head','t_body','t_head'],headClasses:[2,4]});
+   await route.fulfill({json:body});
+  });
+  const aimClass=page.locator('[data-setting="tiger.aimClassFilter"]');
+  await aimClass.locator('option[value="-2"]').waitFor({state:'attached'});
+  assert.deepEqual(await aimClass.locator('option').allTextContents(),[
+   'All classes','Counter-Terrorists','Terrorists','1 · ct_body','2 · ct_head','3 · t_body','4 · t_head'
+  ]);
+  await aimClass.selectOption('4');
+  await wait(s=>s.settings.tiger.aimClassFilter===4);
+  await page.unroute('**/api/state');
   for(const value of ['0','1','2','3']){
    await page.locator('[data-setting="tiger.detectionArea"]').selectOption(value);
    await wait(s=>s.settings.tiger.detectionArea===Number(value));

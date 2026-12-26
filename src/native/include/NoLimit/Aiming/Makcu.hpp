@@ -9,6 +9,7 @@ namespace nolimit::mouse {
 struct SerialPort {
     std::string name, label;
     bool makcu_candidate{};
+    bool toolkit_forwarding{};
 };
 struct MakcuStatus {
     bool connected{};
@@ -27,15 +28,12 @@ class Makcu final {
     // Explicit UI operation: discover/verify the device, then send three moves.
     MakcuStatus test_three_moves(std::string_view requested_port);
     bool move(int dx, int dy) noexcept;
-    // Immediate relative move: MAKCU's km.move_now is delivered in the next USB
-    // report and bypasses the device's AUTO interpolation. A snap commanded at
-    // detection cadence would otherwise be smeared over the whole frame gap.
-    bool move_now(int dx, int dy) noexcept;
     bool button(unsigned button, bool down) noexcept;
     bool wheel(int steps, bool horizontal = false) noexcept;
 
   private:
     bool probe_locked(const SerialPort& port, unsigned baud);
+    bool move_locked(int dx, int dy) noexcept;
     bool write_locked(std::string_view command) noexcept;
     void close_locked() noexcept;
     mutable std::mutex mutex_;

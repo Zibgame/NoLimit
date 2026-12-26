@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <charconv>
+#include <regex>
 
 namespace nolimit::inference {
 struct YoloDetector::Impl {
@@ -77,13 +78,28 @@ struct YoloDetector::Impl {
             decode_shape[1]-=prototype_shape[1];
         }
         decode_elements=static_cast<std::size_t>(decode_shape[1]*decode_shape[2]);
+        const auto names=session.GetModelMetadata().LookupCustomMetadataMapAllocated("names",allocator);
+        const auto channels=decode_shape[options.format==YoloFormat::v8?1:2];
+        const auto classes=channels-(options.format==YoloFormat::v5?5:4);
+        if(names && options.format!=YoloFormat::xyxy && classes>0 && classes<=10000) {
+            // Ultralytics exports a Python dict literal. Only read index/name pairs.
+            const std::string value(names.get());
+            if(value.size()<=256000) {
+                static const std::regex entry(R"rx((?:\{|,)\s{0,16}['"]?(\d{1,5})['"]?\s{0,16}:\s{0,16}['"]([^'"\r\n]{1,128})['"])rx");
+                class_names.resize(static_cast<std::size_t>(classes));
+                for(auto it=std::sregex_iterator(value.begin(),value.end(),entry);it!=std::sregex_iterator();++it) {
+                    const auto key=(*it)[1].str();
+                    int id{};
+                    const auto result=std::from_chars(key.data(),key.data()+key.size(),id);
+                    if(result.ec==std::errc{} && id<classes) class_names[id]=(*it)[2].str();
+                }
+            }
+        }
         const auto ignored=session.GetModelMetadata().LookupCustomMetadataMapAllocated("nolimit.ignore_class",allocator);
         if(ignored) {
             const std::string_view value(ignored.get());
             int id=-1;
             const auto parsed=std::from_chars(value.data(),value.data()+value.size(),id);
-            const auto channels=decode_shape[options.format==YoloFormat::v8?1:2];
-            const auto classes=channels-(options.format==YoloFormat::v5?5:4);
             if(parsed.ec!=std::errc{} || parsed.ptr!=value.data()+value.size() || id<0 ||
                options.format==YoloFormat::xyxy || id>=classes)
                 throw std::runtime_error("Invalid nolimit.ignore_class model metadata");
@@ -141,6 +157,7 @@ struct YoloDetector::Impl {
     std::vector<float> input;
     std::array<std::int64_t,4> input_shape{};
     std::vector<std::int64_t> output_shape,decode_shape;
+    std::vector<std::string> class_names;
     std::string input_name,output_name;
     Ort::Value input_tensor{nullptr},output_tensor{nullptr};
 };
@@ -149,7 +166,7 @@ YoloDetector::~YoloDetector()=default;
 ModelInfo YoloDetector::info() const {
     const auto& p=*impl_;const auto channels=p.decode_shape[p.options.format==YoloFormat::v8?1:2];
     return {static_cast<int>(p.input_shape[3]),static_cast<int>(p.input_shape[2]),
-        p.options.format==YoloFormat::xyxy?0:static_cast<int>(channels)-(p.options.format==YoloFormat::v5?5:4),p.options.format,p.output_shape};
+        p.options.format==YoloFormat::xyxy?0:static_cast<int>(channels)-(p.options.format==YoloFormat::v5?5:4),p.options.format,p.output_shape,p.class_names};
 }
 void YoloDetector::set_stretch(bool enabled) noexcept {impl_->stretch.store(enabled);}
 void YoloDetector::set_filter(float confidence,float iou,int class_filter) noexcept {

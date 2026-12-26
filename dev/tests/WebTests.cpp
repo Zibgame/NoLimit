@@ -68,12 +68,42 @@ TEST_F(WebTest, RejectsInvalidSettingsAtomically) {
     auto state=client->Get("/api/state");ASSERT_TRUE(state);const auto body=Json::parse(state->body);
     EXPECT_EQ(body["revision"],1);EXPECT_EQ(body["settings"]["boxes"]["color"],"#00ff00");
 }
-TEST_F(WebTest, AimingDefaultsAreOffAndBindingsAreUnassigned) {
+TEST_F(WebTest, OverlayAlwaysOnTopCanBeDisabledAndPersists) {
+    start(false,true);
+    EXPECT_EQ(patch({{"overlay",{{"alwaysOnTop",false}}}})->status,200);
+    EXPECT_EQ(patch({{"overlay",{{"alwaysOnTop","yes"}}}})->status,400);
+    start(true,true);
+    const auto state=Json::parse(client->Get("/api/state")->body)["settings"]["overlay"];
+    EXPECT_EQ(state["alwaysOnTop"],false);
+}
+TEST_F(WebTest, StreamVisibilityDefaultsToPrivateAndPersists) {
+    start(false,true);
+    auto overlay=Json::parse(client->Get("/api/state")->body)["settings"]["overlay"];
+    EXPECT_EQ(overlay["shareInCapture"],false);
+    ASSERT_EQ(patch({{"overlay",{{"shareInCapture",true}}}})->status,200);
+    EXPECT_EQ(patch({{"overlay",{{"shareInCapture","yes"}}}})->status,400);
+    start(true,true);
+    overlay=Json::parse(client->Get("/api/state")->body)["settings"]["overlay"];
+    EXPECT_EQ(overlay["shareInCapture"],true);
+    EXPECT_EQ(overlay["alwaysOnTop"],true);
+    EXPECT_EQ(patch({{"overlay",{{"shareInCapture",false}}}})->status,200);
+}
+TEST_F(WebTest, AimDefaultsOffWithRightMouseSecondaryBinding) {
     const auto state=Json::parse(client->Get("/api/state")->body)["settings"]["tiger"];
     for(const auto* key:{"enabled","autoFire","targetHead","trackTarget","stickyAim","predictionEnabled","adsMode","xOffsetPctEnabled","yOffsetPctEnabled"})
         EXPECT_EQ(state[key],false)<<key;
-    EXPECT_EQ(state["aimKeybind"],"");EXPECT_EQ(state["secondAimKeybind"],"");
+    EXPECT_EQ(state["aimKeybind"],"");EXPECT_EQ(state["secondAimKeybind"],"MouseRight");
     EXPECT_EQ(state["detectionArea"],1);
+}
+TEST_F(WebTest, DeveloperSpeedControlsPersistAndRejectInvalidLimits) {
+    start(false,true);
+    const Json tuning={{"speedCeiling",6400},{"responsePct",130},{"travelPct",120},
+                       {"pacingPct",150},{"rampExponent",65}};
+    ASSERT_EQ(patch({{"tiger",tuning}})->status,200);
+    ASSERT_EQ(patch({{"tiger",{{"travelPct",0}}}})->status,400);
+    start(true,true);
+    const auto saved=Json::parse(client->Get("/api/state")->body)["settings"]["tiger"];
+    for (const auto& [key,value] : tuning.items()) EXPECT_EQ(saved.at(key),value);
 }
 TEST_F(WebTest, AimingBindingsAndSelectionsSurviveUnrelatedUpdatesAndRestart) {
     start(false,true);
@@ -115,6 +145,36 @@ TEST_F(WebTest, PersistsPreferencesAcrossRestarts) {
     auto state=client->Get("/api/state");ASSERT_TRUE(state);
     const auto settings=Json::parse(state->body)["settings"];
     EXPECT_EQ(settings["boxes"]["color"],"#112233");EXPECT_EQ(settings["heads"]["classId"],0);
+}
+TEST_F(WebTest, PersistsClickManagementAndBindingAlternatives) {
+    start(false,true);
+    const auto response=patch({{"tiger",{{"aimKeybind","KeyK|MouseBack"},{"secondAimKeybind","MouseRight|KeyP"},
+        {"clickManagementEnabled",true},{"clickButton",3},{"clickDelayMs",120},{"clickDelayVariationMs",30},
+        {"clickTarget",2},{"clickTapOnEntry",true},{"clickAimAssist",true},
+        {"clickCenterOnly",true},{"clickCenterPercent",60}}}});
+    ASSERT_TRUE(response);ASSERT_EQ(response->status,200);
+    EXPECT_EQ(patch({{"tiger",{{"aimKeybind","KeyK|KeyK"}}}})->status,400);
+    const auto path=folder/"nolimit.settings.json";
+    Json legacy;
+    {std::ifstream input(path);input>>legacy;}
+    legacy["tiger"]["clickHoldMs"]=250;
+    legacy["tiger"]["clickActivation"]=0;
+    {std::ofstream output(path);output<<legacy;}
+    start(true,true);
+    const auto settings=Json::parse(client->Get("/api/state")->body)["settings"]["tiger"];
+    EXPECT_EQ(settings["aimKeybind"],"KeyK|MouseBack");
+    EXPECT_EQ(settings["secondAimKeybind"],"MouseRight|KeyP");
+    EXPECT_EQ(settings["clickManagementEnabled"],true);
+    EXPECT_EQ(settings["clickButton"],3);
+    EXPECT_EQ(settings["clickDelayMs"],120);
+    EXPECT_EQ(settings["clickDelayVariationMs"],30);
+    EXPECT_EQ(settings["clickTarget"],2);
+    EXPECT_EQ(settings["clickTapOnEntry"],true);
+    EXPECT_EQ(settings["clickAimAssist"],true);
+    EXPECT_EQ(settings["clickCenterOnly"],true);
+    EXPECT_EQ(settings["clickCenterPercent"],60);
+    EXPECT_FALSE(settings.contains("clickHoldMs"));
+    EXPECT_FALSE(settings.contains("clickActivation"));
 }
 TEST_F(WebTest, UploadStoresOnlyInsideManagedModelFolder) {
     const std::string content="local test file";

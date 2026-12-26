@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cwchar>
+#include <iterator>
 #include <thread>
 
 namespace nolimit::mouse {
@@ -38,7 +39,7 @@ std::vector<SerialPort> serial_ports() {
         device.cbSize = sizeof(device);
         if (!SetupDiEnumDeviceInfo(devices.value, index, &device))
             break;
-        std::array<wchar_t, 512> label{}, hardware{};
+        std::array<wchar_t, 512> label{}, hardware{}, manufacturer{};
         std::array<wchar_t, 64> port{};
         SetupDiGetDeviceRegistryPropertyW(devices.value, &device, SPDRP_FRIENDLYNAME, nullptr,
                                           reinterpret_cast<BYTE*>(label.data()), sizeof(label),
@@ -46,6 +47,9 @@ std::vector<SerialPort> serial_ports() {
         SetupDiGetDeviceRegistryPropertyW(devices.value, &device, SPDRP_HARDWAREID, nullptr,
                                           reinterpret_cast<BYTE*>(hardware.data()),
                                           sizeof(hardware), nullptr);
+        SetupDiGetDeviceRegistryPropertyW(devices.value, &device, SPDRP_MFG, nullptr,
+                                          reinterpret_cast<BYTE*>(manufacturer.data()),
+                                          sizeof(manufacturer), nullptr);
         const HKEY key = SetupDiOpenDevRegKey(devices.value, &device, DICS_FLAG_GLOBAL, 0,
                                               DIREG_DEV, KEY_QUERY_VALUE);
         if (key == INVALID_HANDLE_VALUE)
@@ -59,7 +63,9 @@ std::vector<SerialPort> serial_ports() {
             !std::all_of(name.begin() + 3, name.end(), [](char c) { return c >= '0' && c <= '9'; }))
             continue;
         const bool candidate = std::wcsstr(hardware.data(), L"VID_1A86&PID_55D3") != nullptr;
-        result.push_back({name, utf8(label.data()), candidate});
+        // The Toolkit's virtual serial driver identifies itself separately from WCH.
+        const bool toolkit_forwarding = _wcsicmp(manufacturer.data(), L"MAKCU") == 0;
+        result.push_back({name, utf8(label.data()), candidate, toolkit_forwarding});
     }
     return result;
 }
@@ -150,55 +156,47 @@ bool Makcu::probe_locked(const SerialPort& port, unsigned baud) {
     return false;
 }
 MakcuStatus Makcu::connect(std::string_view requested_port) {
-    if (requested_port.empty())
-        requested_port = "COM3";
+    const bool automatic = requested_port.empty() || requested_port == "Auto";
     const auto ports = serial_ports();
-    if (!requested_port.empty() && std::none_of(ports.begin(), ports.end(), [&](const auto& p) {
-            return p.name == requested_port;
-        }))
-        throw std::invalid_argument("Port serie absent. Actualisez la liste des ports.");
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock.owns_lock())
-        throw std::runtime_error("Une operation MAKCU est deja en cours.");
-    if (!connected_ || (!requested_port.empty() && port_ != requested_port)) {
-        bool found = false;
-        DWORD connection_error{};
-        for (const auto& port : ports) {
-            if (requested_port.empty() ? !port.makcu_candidate : port.name != requested_port)
-                continue;
-            for (const unsigned baud : {4000000U, 115200U}) {
-                SetLastError(ERROR_SUCCESS);
-                if (probe_locked(port, baud)) {
-                    found = true;
-                    break;
-                }
-                const auto error = GetLastError();
-                if (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION)
-                    connection_error = error;
-            }
-            if (found)
-                break;
-        }
-        if (!found && connection_error)
-            throw std::runtime_error("Port MAKCU occupe ou inaccessible (Windows " +
-                                     std::to_string(connection_error) +
-                                     "). Deconnectez l'outil web MAKCU ou fermez l'application qui "
-                                     "utilise son port COM, puis retestez.");
-        if (!found)
-            throw std::runtime_error(
-                "MAKCU non detecte. Branchez son port USB de commande et choisissez son port COM "
-                "si necessaire. Verifiez qu'aucune autre application ne l'utilise.");
+        throw std::runtime_error("Another MAKCU operation is in progress.");
+    const auto matches = [&](const SerialPort& port) {
+        return automatic ? port.toolkit_forwarding : port.name == requested_port;
+    };
+    const auto selected = std::find_if(ports.begin(), ports.end(), matches);
+    if (selected == ports.end()) {
+        close_locked();
+        throw std::runtime_error(automatic ? "No MAKCU Toolkit virtual port found." : "Selected serial port is absent.");
     }
-    return {true,port_,baud_,0};
+    if (automatic && std::find_if(std::next(selected), ports.end(), matches) != ports.end()) {
+        close_locked();
+        throw std::runtime_error("Multiple MAKCU virtual ports found. Select one manually.");
+    }
+    if (connected_ && port_ == selected->name)
+        return {true, port_, baud_, 0};
+
+    DWORD connection_error{};
+    for (const unsigned baud : {4000000U, 115200U}) {
+        SetLastError(ERROR_SUCCESS);
+        if (probe_locked(*selected, baud))
+            return {true, port_, baud_, 0};
+        const auto error = GetLastError();
+        if (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION)
+            connection_error = error;
+    }
+    if (connection_error)
+        throw std::runtime_error("Selected MAKCU port is busy or inaccessible (Windows " +
+                                 std::to_string(connection_error) + ").");
+    throw std::runtime_error("Selected serial port did not identify itself as MAKCU.");
 }
 MakcuStatus Makcu::test_three_moves(std::string_view requested_port) {
     connect(requested_port);
     std::unique_lock lock(mutex_,std::try_to_lock);
     if(!lock.owns_lock() || !connected_)throw std::runtime_error("Connexion MAKCU indisponible.");
-    constexpr std::array<std::string_view, 3> moves{"km.move(60,0)\r\n", "km.move(-30,40)\r\n",
-                                                    "km.move(-30,-40)\r\n"};
+    constexpr std::array moves{std::pair{60,0},std::pair{-30,40},std::pair{-30,-40}};
     for (std::size_t i = 0; i < moves.size(); ++i) {
-        if (!write_locked(moves[i]))
+        if (!move_locked(moves[i].first,moves[i].second))
             throw std::runtime_error("Connexion MAKCU perdue pendant le test.");
         if (i + 1 < moves.size())
             std::this_thread::sleep_for(std::chrono::milliseconds(180));
@@ -211,24 +209,16 @@ bool Makcu::move(int dx, int dy) noexcept {
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock.owns_lock())
         return false;
+    return move_locked(dx,dy);
+}
+bool Makcu::move_locked(int dx, int dy) noexcept {
     std::array<char, 80> command{};
     const int size = std::snprintf(command.data(), command.size(), "km.move(%d,%d)\r\n", dx, dy);
     return size > 0 && static_cast<std::size_t>(size) < command.size() &&
            write_locked({command.data(), static_cast<std::size_t>(size)});
 }
-bool Makcu::move_now(int dx, int dy) noexcept {
-    if (!connected_)
-        return false;
-    std::unique_lock lock(mutex_, std::try_to_lock);
-    if (!lock.owns_lock())
-        return false;
-    std::array<char, 80> command{};
-    const int size = std::snprintf(command.data(), command.size(), "km.move_now(%d,%d)\r\n", dx, dy);
-    return size > 0 && static_cast<std::size_t>(size) < command.size() &&
-           write_locked({command.data(), static_cast<std::size_t>(size)});
-}
 bool Makcu::button(unsigned button, bool down) noexcept {
-    constexpr std::array<const char*, 5> names{"left", "right", "middle", "side1", "side2"};
+    constexpr std::array<const char*, 5> names{"left", "right", "middle", "ms1", "ms2"};
     if (button >= names.size() || !connected_)
         return false;
     std::unique_lock lock(mutex_, std::try_to_lock);

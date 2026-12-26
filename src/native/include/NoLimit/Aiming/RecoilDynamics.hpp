@@ -1,7 +1,7 @@
 #pragma once
-#include <NoLimit/Aiming/Humanization.hpp>
+#include <NoLimit/Aiming/AimSettings.hpp>
+#include <NoLimit/Humanization/Primitives.hpp>
 #include <utility>
-#include <chrono>
 #include <cstdint>
 namespace nolimit::aiming {
 // Relative counts/s, seconds for integration; no device access or queued motion.
@@ -43,7 +43,7 @@ class RecoilDynamics final {
         const float elapsed = static_cast<float>(std::max(0., now - started_ - s.recoil_delay_ms));
         const float ramp =
             s.recoil_acceleration_ms
-                ? std::clamp((humanization::acquisition_speed_scale(
+                ? std::clamp((nolimit::humanization::acquisition_speed_scale(
                                   elapsed, static_cast<float>(s.recoil_acceleration_ms)) -
                               .4F) /
                                  .6F,
@@ -80,8 +80,8 @@ class RecoilDynamics final {
     }
 
   private:
-    humanization::RandomSource random_;
-    humanization::RandomSegment slow_, fast_, lateral_noise_;
+    nolimit::humanization::RandomSource random_;
+    nolimit::humanization::RandomSegment slow_, fast_, lateral_noise_;
     double started_{-1}, last_{-1}, vy_{}, ry_{}, lateral_{};
     int lateral_emitted_{};
 };

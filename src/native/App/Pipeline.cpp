@@ -40,6 +40,8 @@ void Pipeline::capture_loop(const std::stop_token stop, const std::filesystem::p
         ComApartment apartment;
         auto source=monitor ? capture::make_desktop_source(monitor,stop,capture::DesktopUpdates::with_heartbeat,center_crop_) : capture::make_source(path);
         Frame frame;
+        SceneMotion capture_motion;
+        DetectionBatch motion;
         std::uint64_t sequence=0;
         const auto epoch=Clock::now();
         std::chrono::nanoseconds origin{};
@@ -59,6 +61,8 @@ void Pipeline::capture_loop(const std::stop_token stop, const std::filesystem::p
             if(!monitor) frame.captured=Clock::now();
             frame.sequence=++sequence;
             if(!monitor)frame.capture_ms=capture_ms;
+            capture_motion.measure(frame,motion);
+            scene_motion_.update(sequence,motion);
             frames_.publish(frame);
             captured_.store(sequence);
         }
@@ -81,7 +85,9 @@ void Pipeline::inference_loop(const std::stop_token stop, bool replay) {
             if(batch.count>max_detections) throw std::runtime_error("Detector exceeded result capacity");
             batch.sequence=frame.sequence;batch.pointer_updates_skipped=frame.pointer_updates_skipped;
             batch.width=frame.width; batch.height=frame.height;
-            batch.desktop=frame.desktop;batch.desktop_left=frame.desktop_left;batch.desktop_top=frame.desktop_top;
+            batch.desktop=frame.desktop;batch.black=frame.black;
+            batch.protected_content_masked=frame.desktop && frame.protected_content_masked;
+            batch.desktop_left=frame.desktop_left;batch.desktop_top=frame.desktop_top;
             batch.captured=frame.captured;
             batch.completed=Clock::now();
             batch.inference_ms=milliseconds(detected-start);

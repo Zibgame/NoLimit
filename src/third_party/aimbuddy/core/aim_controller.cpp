@@ -322,6 +322,7 @@ float AimController::advanceClock(int64_t nowNs) {
 void AimController::forgetTarget() {
     guardedTargetId_ = -1;
     nearAcquisition_ = false;
+    reachedLockedBox_ = false;
     acquisitionStartedNs_ = 0;
     lockedId_.store(-1, std::memory_order_relaxed);
     lostSinceNs_ = 0;
@@ -342,29 +343,37 @@ AimOutput AimController::lift() {
 }
 
 void AimController::rankTargets(const TrackView* views, int count, const ModelProfile& profile, Candidate* best,
-                                Candidate* locked) const {
+                                Candidate* locked, int64_t minimumSeenNs) const {
     const int lockedId = lockedTrackId();
     for (int i = 0; i < count; ++i) {
         const TrackView& view = views[i];
         if (profile.roleOf(view.classId) != ClassRole::kBody || view.opacity < kMinTargetOpacity ||
-            view.phase == TrackPhase::kTentative || isGivenUp(view, lastStepNs_)) {
+            view.phase == TrackPhase::kTentative || view.lastSeenNs < minimumSeenNs ||
+            isGivenUp(view, lastStepNs_)) {
             continue;
         }
+        const auto* head = settings_.preferReticleTarget && settings_.zone == AimZone::kHead
+            ? findHeadFor(view, views, count, profile) : nullptr;
         const AimPoint point =
-            chooseAimPoint(view, nullptr, settings_.zone, settings_.bodyHeightFraction,
+            chooseAimPoint(view, head, settings_.zone, settings_.bodyHeightFraction,
                            settings_.headHeightFraction);
         const float distance = std::hypot(point.x - crosshairX_, point.y - crosshairY_);
         const bool isLocked = view.id == lockedId;
-        const float reach = isLocked ? settings_.fovRadiusPx * kLockedFovSlack : settings_.fovRadiusPx;
+        const float reach = isLocked && !settings_.preferReticleTarget
+            ? settings_.fovRadiusPx * kLockedFovSlack : settings_.fovRadiusPx;
         if (distance > reach) {
             continue;
         }
-        const float metric = priorityMetric(settings_.priority, view, distance);
-        if (best->index < 0 || metric < best->metric) {
-            *best = {i, metric};
+        const bool underReticle = settings_.preferReticleTarget &&
+            std::fabs(crosshairX_-view.centerX)<=view.width*.5f &&
+            std::fabs(crosshairY_-view.centerY)<=view.height*.5f;
+        const float metric = settings_.preferReticleTarget ? distance : priorityMetric(settings_.priority, view, distance);
+        if (best->index < 0 || (underReticle && !best->underReticle) ||
+            (underReticle==best->underReticle && metric<best->metric)) {
+            *best = {i, metric, underReticle};
         }
         if (isLocked) {
-            *locked = {i, metric};
+            *locked = {i, metric, underReticle};
         }
     }
 }
@@ -548,8 +557,10 @@ int AimController::keepOrSwitchLock(int64_t nowNs, const TrackView* views, const
     lostSinceNs_ = 0;
     // Keep the lock unless a rival has been clearly better for a while, so the assist does not
     // flick between two enemies standing near each other.
-    const bool rivalAhead = best.index >= 0 && best.index != locked.index &&
-                            clearlyBetter(best.metric, locked.metric, settings_.switchRatio);
+    const bool reticleTransfer = settings_.allowReticleTransfer && best.underReticle && !locked.underReticle;
+    const bool rivalAhead = best.index >= 0 && best.index != locked.index && !locked.underReticle &&
+                            (reticleTransfer || (!settings_.preciseLock && !settings_.keepTargetIdentity &&
+                             clearlyBetter(best.metric, locked.metric, settings_.switchRatio)));
     if (!rivalAhead) {
         rivalId_ = -1;
         return locked.index;
@@ -560,7 +571,8 @@ int AimController::keepOrSwitchLock(int64_t nowNs, const TrackView* views, const
         rivalSinceNs_ = nowNs;
         return locked.index;
     }
-    if (nsToSeconds(nowNs - rivalSinceNs_) >= settings_.switchHoldSeconds) {
+    const float wait = reticleTransfer ? .035f : settings_.switchHoldSeconds;
+    if (nsToSeconds(nowNs - rivalSinceNs_) >= wait) {
         lockedId_.store(rivalId, std::memory_order_relaxed);
         rivalId_ = -1;
         // whether the crosshair landed on the old target says nothing of the new one, nor of the old one if the lock
@@ -584,17 +596,45 @@ int AimController::selectTarget(int64_t nowNs, const TrackView* views, int count
     Candidate locked;
     rankTargets(views, count, profile, &best, &locked);
 
+    const int lockedId = lockedTrackId();
+    if ((settings_.fastHandoff || settings_.keepTargetIdentity) && lockedId >= 0 && latestObservationNs_ > 0) {
+        const auto* old = std::find_if(views, views + count,
+                                       [lockedId](const TrackView& view) { return view.id == lockedId; });
+        const bool absent = old == views + count;
+        if (absent || old->lastSeenNs < latestObservationNs_) {
+            const bool canHandoff = settings_.fastHandoff && previousObservationNs_ > 0 &&
+                (!settings_.keepTargetIdentity || reachedLockedBox_);
+            const bool missedTwice = absent || (old->lastSeenNs < previousObservationNs_ &&
+                (!settings_.keepTargetIdentity || latestObservationNs_-old->lastSeenNs>=75'000'000));
+            Candidate fresh, unused;
+            rankTargets(views, count, profile, &fresh, &unused, latestObservationNs_);
+            if ((canHandoff && missedTwice && fresh.index >= 0) ||
+                (settings_.keepTargetIdentity && !waitingForLostTarget(nowNs))) {
+                best = fresh;
+                forgetTarget();
+                forgetFinger();
+                if (touching_) runStartNs_ = nowNs;
+            } else if (settings_.keepTargetIdentity) {
+                return -1;
+            }
+        }
+    }
+
     if (lockedTrackId() >= 0) {
         if (locked.index >= 0) {
             return keepOrSwitchLock(nowNs, views, best, locked);
         }
         // The locked target is not visible right now: wait briefly in case it comes back.
-        if (waitingForLostTarget(nowNs)) {
+        if (!(settings_.allowReticleTransfer && best.underReticle) && waitingForLostTarget(nowNs)) {
             return -1;
         }
         forgetTarget();
     }
 
+    if (settings_.keepTargetIdentity && best.index>=0 && views[best.index].lastSeenNs<latestObservationNs_) {
+        best={};
+        rankTargets(views,count,profile,&best,&locked,latestObservationNs_);
+    }
     if (best.index >= 0) {
         lockedId_.store(views[best.index].id, std::memory_order_relaxed);
         lostSinceNs_ = 0;
@@ -609,6 +649,9 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     const int nowCount = tracker.snapshot(nowNs, nowViews_.data(), kMaxTracks);
     const int chosen = selectTarget(nowNs, nowViews_.data(), nowCount, profile);
     if (chosen < 0) {
+        return false;
+    }
+    if (settings_.keepTargetIdentity && nowViews_[chosen].lastSeenNs < latestObservationNs_) {
         return false;
     }
 
@@ -637,8 +680,9 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     const auto currentPoint =
         chooseAimPoint(current, currentHead, settings_.zone, settings_.bodyHeightFraction,
                        settings_.headHeightFraction);
-    pursuit->currentDistance =
-        std::hypot(currentPoint.x - crosshairX_, currentPoint.y - crosshairY_);
+    pursuit->observedErrorX = currentPoint.x - crosshairX_;
+    pursuit->observedErrorY = currentPoint.y - crosshairY_;
+    pursuit->currentDistance = std::hypot(pursuit->observedErrorX,pursuit->observedErrorY);
     pursuit->observationAgeS = std::max(0.0f, nsToSeconds(nowNs - current.lastSeenNs));
     const auto proximity = [&](const TrackView& region) {
         const float ex =
@@ -663,8 +707,9 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
             const auto capturedPoint =
                 chooseAimPoint(captured, capturedHead, settings_.zone, settings_.bodyHeightFraction,
                                settings_.headHeightFraction);
-            pursuit->currentDistance =
-                std::hypot(capturedPoint.x - crosshairX_, capturedPoint.y - crosshairY_);
+            pursuit->observedErrorX = capturedPoint.x - crosshairX_;
+            pursuit->observedErrorY = capturedPoint.y - crosshairY_;
+            pursuit->currentDistance = std::hypot(pursuit->observedErrorX,pursuit->observedErrorY);
             pursuit->nearShare =
                 std::max(pursuit->nearShare,
                          proximity(settings_.zone == AimZone::kHead && capturedHead ? *capturedHead
@@ -676,11 +721,15 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     // the box. A distant acquisition keeps the original response throughout.
     if (guardedTargetId_ != current.id) {
         guardedTargetId_ = current.id;
+        reachedLockedBox_ = false;
         acquisitionStartedNs_ = nowNs;
         peakMovingShare_=0;
         acquisitionDurationScale_=settings_.beginAcquisition?std::clamp(settings_.beginAcquisition(settings_.motionShapeContext),.8F,1.F):1.F;
         nearAcquisition_ = pursuit->nearShare > 0;
     }
+    reachedLockedBox_ = reachedLockedBox_ ||
+        (std::fabs(current.centerX-crosshairX_)<=current.width*.5f &&
+         std::fabs(current.centerY-crosshairY_)<=current.height*.5f);
     peakMovingShare_=std::max(peakMovingShare_,pursuit->movingShare);
     if (!nearAcquisition_)
         pursuit->nearShare = 0;
@@ -690,6 +739,8 @@ bool AimController::beginPursuit(int64_t nowNs, const CameraResponse& response, 
     const float restingDeadzone = std::max(settings_.deadzoneMinPx, settings_.deadzoneBoxFraction * body->height);
     const float movingDeadzone = std::max(settings_.deadzoneMinPx, restingDeadzone * kMovingDeadzoneShare);
     pursuit->deadzone = lerp(restingDeadzone, movingDeadzone, pursuit->movingShare);
+    if(settings_.preciseLock)
+        pursuit->deadzone=.5f*std::max(response.gainX,response.gainY);
     if (settings_.innerBoxWidthFraction < 1.0f &&
         std::fabs(crosshairX_ - current.centerX) <= current.width * .5f &&
         std::fabs(crosshairY_ - current.centerY) <= current.height * .5f) {
@@ -747,6 +798,18 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
     const float gainX = std::max(response.gainX, 0.05f);
     const float gainY = std::max(response.gainY, 0.05f);
     const float yDirection = response.invertY ? -1.0f : 1.0f;
+    float pendingX = 0.0f, pendingY = 0.0f;
+    motion_->unseenFinger(&pendingX, &pendingY);
+    const float settlingRadius = std::max(12.0f,.5f*std::min(body.width,body.height));
+    const float predictedAlignment =
+        pursuit.observedErrorX*pursuit.errorX + pursuit.observedErrorY*pursuit.errorY;
+    const float pendingAlignment =
+        pursuit.observedErrorX*pendingX*gainX + pursuit.observedErrorY*pendingY*gainY*yDirection;
+    // Near a stationary target, let the last move take effect before reversing
+    // direction solely because the projection crossed the reference point.
+    if(settings_.guardNearLanding && pursuit.movingShare<.45f &&
+       pursuit.currentDistance<=settlingRadius && pursuit.distance<=settlingRadius &&
+       predictedAlignment<0 && pendingAlignment>0)return {};
     FingerStep step;
 
     // Feed-forward: a target running at speed v needs the scene to slide at v too, so the finger
@@ -786,7 +849,7 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
         const float strength = settings_.strength * lerp(1.0f, settings_.yieldWhileLooking, std::clamp(player.steering, 0.0f, 1.0f));
         const float timeConstant =
             lerp(kSlowestTimeConstantS, kFastestTimeConstantS, std::pow(std::clamp(strength, 0.0f, 1.0f), 0.7f));
-        const float nativeClosing = (1.0f - std::exp(-dt / timeConstant)) * stability_ *
+        const float nativeClosing = (1.0f - std::exp(-dt * settings_.responseSpeedScale / timeConstant)) * stability_ *
                                     (1.0f - kBlindClosingLoss * blindness);
         // Bound loop gain by the age of the observation plus camera delay near
         // the landing region. This is a displacement budget, not box smoothing.
@@ -802,7 +865,7 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
         settings_.shapeMotion(settings_.motionShapeContext,nsToSeconds(nowNs-acquisitionStartedNs_)*1000,
                               dt,pursuit.errorX,pursuit.errorY,pursuit.deadzone,&x,&y);
         // Cosmetic shaping yields to confident target motion; feed-forward stays untouched.
-        const float share=nearAcquisition_?0.0f:std::clamp(1-peakMovingShare_/.25f,0.0f,1.0f);
+        const float share=nearAcquisition_ && !settings_.preciseLock?0.0f:std::clamp(1-peakMovingShare_/.25f,0.0f,1.0f);
         x=lerp(step.x*gainX-followX,x,share);y=lerp(step.y*gainY*yDirection-followY,y,share);
         step.x=(x+followX)/gainX;step.y=(y+followY)/gainY*yDirection;
     }
@@ -812,17 +875,18 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
     float allowed = settings_.maxFingerSpeedPxS * speedShare * dt;
     if (settings_.acquisitionSpeedScale && settings_.acquisitionRampMs > 0) {
         const float elapsedMs = nsToSeconds(nowNs - acquisitionStartedNs_) * 1000;
-        const float scale = settings_.acquisitionSpeedScale(elapsedMs, settings_.acquisitionRampMs*acquisitionDurationScale_);
+        const float duration = settings_.acquisitionRampMs * acquisitionDurationScale_;
+        float rampTime = elapsedMs;
+        if (settings_.rampExponent != 1 && duration > 0 && elapsedMs < duration)
+            rampTime = duration * std::pow(std::max(0.F, elapsedMs / duration), settings_.rampExponent);
+        const float scale = settings_.acquisitionSpeedScale(rampTime, duration);
         if (std::isfinite(scale)) allowed *= std::clamp(scale, 0.0f, 1.0f);
     }
 
     // While the camera's response is not known well, only a little finger travel may be on its
     // way at a time. A wrong guess then costs a small overshoot instead of a swing, and the
     // first small move shows how the camera really answers.
-    float pendingX = 0.0f;
-    float pendingY = 0.0f;
-    motion_->unseenFinger(&pendingX, &pendingY);
-    const float nativeCap = travelCapFor(confidence, blindness);
+    const float nativeCap = travelCapFor(confidence, blindness) * settings_.travelScale;
     const float movingBudget = followingSpeed * horizon;
     const float remaining = std::max(0.0f, pursuit.currentDistance - pursuit.deadzone);
     const float nearCap =
@@ -830,7 +894,10 @@ AimController::FingerStep AimController::planFingerStep(int64_t nowNs, const Cam
                            std::max(gainX, gainY));
     const float cap = lerp(nativeCap, std::min(nativeCap, nearCap), near * (1 - calibrationShare));
     const float room = std::max(0.0f, cap - std::hypot(pendingX, pendingY));
-    allowed = std::min(allowed, room);
+    // Pace distant acquisitions across the observation delay so a single
+    // burst cannot spend the whole pending budget before feedback arrives.
+    const float paced = lerp(cap * dt / horizon * settings_.pacingScale, cap, near) * settings_.responseSpeedScale;
+    allowed = std::min({allowed, paced, room});
 
     const float length = std::hypot(step.x, step.y);
     if (length > allowed) {

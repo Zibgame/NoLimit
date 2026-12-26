@@ -1,5 +1,6 @@
 #pragma once
 #include <NoLimit/Core/LatestMailbox.hpp>
+#include <NoLimit/App/SceneMotionHistory.hpp>
 #include <NoLimit/Core/Types.hpp>
 #include <NoLimit/Core/Windows.hpp>
 #include <NoLimit/Inference/IDetector.hpp>
@@ -27,10 +28,14 @@ public:
     [[nodiscard]] std::uint64_t captured() const noexcept { return captured_.load(); }
     [[nodiscard]] std::uint64_t inferred() const noexcept { return inferred_.load(); }
     [[nodiscard]] std::uint64_t dropped() const { return frames_.dropped(); }
-    [[nodiscard]] bool scene_unchanged(std::uint64_t sequence,Clock::time_point now) const noexcept {
-        if(!sequence || verified_sequence_.load()!=sequence)return false;
+    [[nodiscard]] Clock::time_point scene_verified_at(std::uint64_t sequence,Clock::time_point now) const noexcept {
+        if(!sequence || verified_sequence_.load()!=sequence)return {};
         const auto verified=Clock::time_point(Clock::duration(verified_time_.load()));
-        return now>=verified && now-verified<std::chrono::milliseconds(120);
+        if(verified_sequence_.load()!=sequence || now<verified || now-verified>=std::chrono::milliseconds(100))return {};
+        return verified;
+    }
+    [[nodiscard]] SceneShift scene_shift(std::uint64_t sequence,Clock::time_point now) const {
+        return scene_motion_.between(sequence,now);
     }
 private:
     void capture_loop(std::stop_token, const std::filesystem::path&, HMONITOR);
@@ -45,6 +50,7 @@ private:
     std::atomic<std::uint64_t> captured_{}, inferred_{};
     std::atomic<std::uint64_t> verified_sequence_{};
     std::atomic<Clock::duration::rep> verified_time_{};
+    SceneMotionHistory scene_motion_;
     mutable std::mutex error_mutex_;
     std::exception_ptr error_;
     std::jthread capture_thread_, inference_thread_; // destroyed before state

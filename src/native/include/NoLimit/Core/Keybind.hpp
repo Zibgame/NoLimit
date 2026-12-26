@@ -58,6 +58,33 @@ inline void mouse_edges(USHORT flags) noexcept {
     if(raw_time[code] && GetTickCount64()-raw_time[code]<1000)return raw_down[code];
     return (GetAsyncKeyState(code)&0x8000)!=0;
 }
+// Lists contain up to four alternatives. A legacy single key is a one-item list.
+template<class Predicate>
+[[nodiscard]] inline bool any_binding(std::string_view keys, Predicate matches) noexcept {
+    while(!keys.empty()) {
+        const auto separator=keys.find('|');
+        if(matches(keys.substr(0,separator)))return true;
+        if(separator==std::string_view::npos)break;
+        keys.remove_prefix(separator+1);
+    }
+    return false;
+}
+[[nodiscard]] inline bool binding_is_down(std::string_view keys,int excluded=0) noexcept {
+    return any_binding(keys,[excluded](std::string_view key){return virtual_key(key)!=excluded && is_down(key);});
+}
+[[nodiscard]] inline bool valid_binding_list(std::string_view keys) noexcept {
+    if(keys.empty())return true;
+    if(keys.back()=='|')return false;
+    std::array<bool,256> seen{};
+    unsigned count=0;
+    return !any_binding(keys,[&](std::string_view key){
+        const int code=virtual_key(key);
+        if(!code || seen[code] || ++count>4)return true;
+        seen[code]=true;
+        return false;
+    });
+}
+inline constexpr std::array mouse_button_names{"MouseLeft","MouseRight","MouseMiddle","MouseBack","MouseForward"};
 [[nodiscard]] inline bool binding_active(std::string_view primary,std::string_view secondary,
                                        bool primary_down,bool secondary_down) noexcept {
     return (virtual_key(primary)!=0 && primary_down)||(virtual_key(secondary)!=0 && secondary_down);
